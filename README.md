@@ -55,14 +55,37 @@ Run checks from the repository root. For routine backend changes, start local Po
 direnv exec . mise exec -- ./backend/mvnw -f backend/pom.xml verify
 ```
 
-For frontend-only changes, run lint and the production build. Both run independently of PostgreSQL.
+For frontend-only changes, check formatting, run lint, and run the production build. These checks run independently of PostgreSQL.
 
 ```bash
+mise exec -- npm --prefix frontend run format:check
 mise exec -- npm --prefix frontend run lint
 mise exec -- npm --prefix frontend run build
 ```
 
 Stop the frontend and backend with Ctrl+C in their terminals. Run `docker compose stop postgres` to stop the database. If you use [just](https://just.systems/), run `just --list` for shortcuts.
+
+### Format code
+
+Run these commands from the repository root to apply Java and TypeScript formatting:
+
+```bash
+mise exec -- ./backend/mvnw -f backend/pom.xml spotless:apply
+mise exec -- npm --prefix frontend run format
+```
+
+Maven `verify` checks Java formatting through Spotless. Use `spotless:check` in place of `spotless:apply` to check Java formatting on its own. The Java compiler reports deprecation and unchecked operation warnings. The frontend CI job checks Prettier formatting before lint and build.
+
+### Local Git checks
+
+Install [pre-commit](https://pre-commit.com/#installation) in WSL. If you use [uv](https://docs.astral.sh/uv/guides/tools/#installing-tools), run `uv tool install pre-commit`. From the repository root, enable the hook for this checkout and run it once across tracked files:
+
+```bash
+pre-commit install
+pre-commit run --all-files
+```
+
+Git then checks staged YAML and looks for leftover merge conflict markers before each commit. If a check fails, fix the file, stage it again, and retry the commit. The first run downloads the hook environment. GitHub Actions runs the build and PR title checks separately.
 
 ### Isolated migration check
 

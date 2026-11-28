@@ -67,6 +67,8 @@ jobs:
           mise exec -- node --version
           mise exec -- npm --version
           mise exec -- npm --prefix frontend ci
+      - name: Check frontend formatting
+        run: mise exec -- npm --prefix frontend run format:check
       - name: Lint frontend
         run: mise exec -- npm --prefix frontend run lint
       - name: Build frontend
