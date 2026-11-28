@@ -55,13 +55,21 @@ Run checks from the repository root. For routine backend changes, start local Po
 direnv exec . mise exec -- ./backend/mvnw -f backend/pom.xml verify
 ```
 
-For frontend-only changes, check formatting, run lint, and run the production build. These checks run independently of PostgreSQL.
+Frontend verification checks formatting, runs type-aware lint and component tests with coverage, and checks types while building for production. Run it after installing frontend dependencies.
 
 ```bash
-mise exec -- npm --prefix frontend run format:check
-mise exec -- npm --prefix frontend run lint
-mise exec -- npm --prefix frontend run build
+mise exec -- npm --prefix frontend run verify
 ```
+
+Run browser and accessibility tests separately against the production build served by Playwright. The landing page suite uses Vite preview on loopback port `15174`.
+
+```bash
+mise exec -- npm --prefix frontend exec -- playwright install --with-deps chromium
+mise exec -- npm --prefix frontend run build
+mise exec -- npm --prefix frontend run test:e2e
+```
+
+For security scan commands, reports, and CI setup, see [development tooling](docs/development-tooling.md).
 
 Stop the frontend and backend with Ctrl+C in their terminals. Run `docker compose stop postgres` to stop the database. If you use [just](https://just.systems/), run `just --list` for shortcuts.
 
@@ -74,7 +82,7 @@ mise exec -- ./backend/mvnw -f backend/pom.xml spotless:apply
 mise exec -- npm --prefix frontend run format
 ```
 
-Maven `verify` checks Java formatting through Spotless. Use `spotless:check` in place of `spotless:apply` to check Java formatting on its own. The Java compiler reports deprecation and unchecked operation warnings. The frontend CI job checks Prettier formatting before lint and build.
+Use `spotless:check` or `npm run format:check` to check formatting on its own. The backend and frontend verification commands also run these checks.
 
 ### Local Git checks
 
