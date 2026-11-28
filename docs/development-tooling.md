@@ -32,10 +32,13 @@ Trivy and Gitleaks are separate blocking gates in the security job. Install the 
 
 ```bash
 gitleaks git --redact=100 .
+mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode dependency:resolve
 trivy fs --no-progress --format json --output /tmp/loginguard-trivy.json .
 trivy convert --format table --severity HIGH,CRITICAL --exit-code 1 /tmp/loginguard-trivy.json
 docker compose --env-file .env.example config --quiet
 ```
+
+Maven populates its local repository before Trivy scans the POM. This avoids repeating Maven Central lookups from the scanner on a clean runner.
 
 - [Trivy configuration](../trivy.yaml) scans npm including development dependencies, Maven POM dependencies in supported scopes, and supported infrastructure formats. The JSON retains all severities. High and critical vulnerabilities or misconfigurations block, including unfixed findings. Review lower or unknown findings in the artifact. Compose gets a structure check because Trivy does not support its schema. With a built application image, run `trivy image --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 IMAGE@sha256:DIGEST`.
 - Gitleaks scans Git history, including deleted code from reachable commits. Treat credible findings as exposed credentials and rotate or revoke them. Rerun locally with `--verbose --redact=100` to see the finding locations. To compare with Trivy’s filesystem secret scanner, run `trivy fs --scanners secret PATH` against the directory you want to inspect. Git history is the routine secret gate.
