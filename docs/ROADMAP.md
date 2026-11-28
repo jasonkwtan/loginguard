@@ -6,11 +6,11 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 ## Current handoff
 
-**Foundation starting point.** The app remains the React/Vite landing page, Spring Boot context, and [PostgreSQL migration test](../backend/src/test/java/com/loginguard/loginguard/DatabaseMigrationTests.java). The [engineering quality baseline](development-tooling.md) adds analyzers and coverage to the normal builds, landing-page tests, and dependency, secret, and source scanning.
+**Foundation starting point.** The app remains the React/Vite landing page, Spring Boot context, and [PostgreSQL migration test](../backend/src/test/java/com/loginguard/loginguard/DatabaseMigrationTests.java). The [engineering quality baseline](development-tooling.md) adds analyzers and coverage to the normal builds, landing-page tests, and dependency, secret, and source scanning. Spotless uses Palantir Java Format for the Java sources.
 
-**Verification.** The [original hosted CI](https://github.com/jasonkwtan/loginguard/actions/runs/46105341291) passed on 28 November 2026. The expanded workflow has local verification evidence in [development tooling](development-tooling.md#validation-on-the-locked-toolchains). Its first hosted run and the CodeQL setup switch are pending.
+**Verification.** On 29 November 2026, [PR #12](https://github.com/jasonkwtan/loginguard/pull/12) passed the expanded [CI](https://github.com/jasonkwtan/loginguard/actions/runs/46167706082) and [advanced CodeQL](https://github.com/jasonkwtan/loginguard/actions/runs/46167706105) on a hosted runner. The [Protect main ruleset](https://github.com/jasonkwtan/loginguard/rules/27848088) now requires five checks and blocks CodeQL errors and high or critical security alerts. See [development tooling](development-tooling.md#validation-on-the-locked-toolchains) for reports and timings.
 
-**Next task.** Verify the expanded CI and configure the repository checks. Then build and verify the health endpoint, deny-by-default security and Vite proxy before starting session login.
+**Next task.** Merge the quality baseline and confirm the first advanced CodeQL run on `main`. Then build and verify the health endpoint, deny-by-default security and Vite proxy before starting session login.
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 

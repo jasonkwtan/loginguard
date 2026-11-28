@@ -1,6 +1,8 @@
 # Java and TypeScript formatters for LoginGuard
 
-Research checked on 28 November 2026. Use **Spotless with google-java-format in AOSP mode** for Java and **Prettier** for TypeScript and TSX. Both fit the existing Maven and npm checks. AOSP keeps four-space Java blocks, and two Prettier settings preserve the frontend's single quotes and omitted semicolons. [Java entry point](../../backend/src/main/java/com/loginguard/loginguard/LoginguardApplication.java) · [React entry point](../../frontend/src/main.tsx) · [CI workflow](../../.github/workflows/ci.yml)
+LoginGuard now uses **Spotless with Palantir Java Format** for Java. See the [current tooling guide](../development-tooling.md#backend-verification).
+
+The initial research on 28 November 2026 selected **Spotless with google-java-format in AOSP mode** for Java and **Prettier** for TypeScript and TSX. Both fit the existing Maven and npm checks. AOSP keeps four-space Java blocks, and two Prettier settings preserve the frontend's single quotes and omitted semicolons. [Java entry point](../../backend/src/main/java/com/loginguard/loginguard/LoginguardApplication.java) · [React entry point](../../frontend/src/main.tsx) · [CI workflow](../../.github/workflows/ci.yml)
 
 ## Java
 
