@@ -1,0 +1,13 @@
+scan:
+  scanners: [vuln, misconfig]
+  skip-dirs:
+    - .git
+    - .direnv
+    - frontend/node_modules
+    - frontend/dist
+    - frontend/coverage
+    - frontend/playwright-report
+    - frontend/test-results
+    - backend/target
+pkg:
+  include-dev-deps: true

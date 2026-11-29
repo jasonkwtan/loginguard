@@ -49,6 +49,19 @@ jobs:
         run: |
           mise exec -- ./backend/mvnw --version
           mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode verify
+      - name: Upload backend reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: backend-reports
+          path: |
+            backend/target/surefire-reports/TEST-*.xml
+            backend/target/checkstyle-result.xml
+            backend/target/spotbugsXml.xml
+            backend/target/pmd.xml
+            backend/target/reports/pmd.html
+            backend/target/site/
+          retention-days: 14
 
   frontend:
     name: Frontend checks
@@ -67,7 +80,92 @@ jobs:
           mise exec -- node --version
           mise exec -- npm --version
           mise exec -- npm --prefix frontend ci
-      - name: Lint frontend
-        run: mise exec -- npm --prefix frontend run lint
-      - name: Build frontend
-        run: mise exec -- npm --prefix frontend run build
+      - name: Verify frontend
+        run: mise exec -- npm --prefix frontend run verify
+      - name: Upload frontend coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 14
+
+  browser:
+    name: End-to-end and accessibility
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: '2026.11.10'
+          cache: false
+      - name: Install frontend and Chromium
+        run: |
+          mise exec -- npm ci
+          mise exec -- npm exec -- playwright install --with-deps chromium
+      - name: Test the production build in Chromium
+        run: |
+          mise exec -- npm run build
+          mise exec -- npm run test:e2e
+      - name: Upload browser report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 14
+
+  security:
+    name: Security scanning
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install verified scanner releases
+        id: scanners
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLO https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
+          curl -fsSLO https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          sha256sum --check --strict <<'CHECKSUMS'
+          bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  trivy_0.76.2_Linux-64bit.tar.gz
+          551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks_8.30.1_linux_x64.tar.gz
+          CHECKSUMS
+          mkdir scanners
+          tar -xzf trivy_0.76.2_Linux-64bit.tar.gz -C scanners trivy
+          tar -xzf gitleaks_8.30.1_linux_x64.tar.gz -C scanners gitleaks
+          echo "$RUNNER_TEMP/scanners" >> "$GITHUB_PATH"
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: '2026.11.10'
+          cache: false
+      - name: Resolve Maven dependencies for Trivy
+        id: maven
+        run: mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode dependency:resolve
+      - name: Scan Git history for secrets
+        if: ${{ !cancelled() && steps.scanners.outcome == 'success' }}
+        run: gitleaks git --redact=100 .
+      - name: Scan dependencies and infrastructure
+        if: ${{ !cancelled() && steps.scanners.outcome == 'success' && steps.maven.outcome == 'success' }}
+        run: |
+          trivy fs --no-progress --format json --output "$RUNNER_TEMP/trivy.json" .
+          trivy convert --format table --severity HIGH,CRITICAL --exit-code 1 "$RUNNER_TEMP/trivy.json"
+      - name: Validate Compose configuration
+        if: ${{ !cancelled() }}
+        run: docker compose --env-file .env.example config --quiet
+      - name: Upload security report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: trivy-report
+          path: ${{ runner.temp }}/trivy.json
+          retention-days: 14

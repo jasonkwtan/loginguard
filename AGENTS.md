@@ -24,9 +24,11 @@ Run the relevant checks from [Development](README.md#development). Before commit
 | --- | --- |
 | Schema | Add a new versioned [Flyway migration](backend/src/main/resources/db/migration/) when changing an already-applied schema. Run Maven `verify` with the [isolated migration check](README.md#isolated-migration-check). |
 | Other backend changes | Run Maven `verify` through `direnv` and `mise` with local PostgreSQL running. |
-| Frontend only | Run `lint` and `build` through `mise`. The build includes TypeScript checking. |
-| Browser and API contract | Run frontend lint and build, run the applicable backend check, and exercise the affected browser flow when runnable. |
+| Frontend only | Run `mise exec -- npm --prefix frontend run verify`. |
+| Browser and API contract | Run the frontend and applicable backend checks, and run `npm run test:e2e` through `mise` for the affected browser flow when runnable. |
 | Documentation only | Check the changed text, links, and any commands it introduces. |
+
+For rule policy and security commands, see [development tooling](docs/development-tooling.md).
 
 In your final response, list the checks you ran and explain any relevant check that was blocked.
 

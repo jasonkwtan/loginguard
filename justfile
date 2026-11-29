@@ -19,7 +19,7 @@ backend-run:
 
 # Run backend tests and verification checks.
 backend-test:
-    mise exec -- ./backend/mvnw -f backend/pom.xml verify
+    direnv exec . mise exec -- ./backend/mvnw -f backend/pom.xml verify
 
 # Start the Vite development server.
 frontend-dev:
@@ -29,5 +29,13 @@ frontend-dev:
 frontend-build:
     mise exec -- npm --prefix frontend run build
 
-# Run the configured backend tests; frontend tests are not configured yet.
-test: backend-test
+# Run frontend formatting, lint, component tests, coverage and build.
+frontend-test:
+    mise exec -- npm --prefix frontend run verify
+
+# Start Vite preview and run the browser and accessibility tests.
+browser-test: frontend-build
+    mise exec -- npm --prefix frontend run test:e2e
+
+# Verify both projects.
+test: backend-test frontend-test

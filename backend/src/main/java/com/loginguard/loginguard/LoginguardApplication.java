@@ -9,5 +9,4 @@ public class LoginguardApplication {
     public static void main(String[] args) {
         SpringApplication.run(LoginguardApplication.class, args);
     }
-
 }

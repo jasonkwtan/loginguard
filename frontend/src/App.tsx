@@ -26,11 +26,17 @@ function App() {
         <dl>
           <div>
             <dt>Browser sessions</dt>
-            <dd>Keep signed-in state on the server and connect it to the browser with a cookie.</dd>
+            <dd>
+              Keep signed-in state on the server and connect it to the browser
+              with a cookie.
+            </dd>
           </div>
           <div>
             <dt>CSRF protection</dt>
-            <dd>Protect requests that change data from being triggered by another site.</dd>
+            <dd>
+              Protect requests that change data from being triggered by another
+              site.
+            </dd>
           </div>
           <div>
             <dt>Login abuse</dt>
