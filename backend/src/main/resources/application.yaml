@@ -1,6 +1,8 @@
 spring:
   application:
     name: loginguard
+  autoconfigure:
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   datasource:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:15432}/${POSTGRES_DB}
     username: ${POSTGRES_USER}
@@ -11,3 +13,15 @@ spring:
     open-in-view: false
   flyway:
     enabled: true
+management:
+  endpoints:
+    web:
+      base-path: /api
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+      probes:
+        enabled: false

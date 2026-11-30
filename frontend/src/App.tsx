@@ -1,6 +1,34 @@
+import { useEffect, useState } from 'react'
 import './App.css'
 
 function App() {
+  const [backendStatus, setBackendStatus] = useState('Checking…')
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    fetch('/api/health', { signal: controller.signal })
+      .then(async (response) => {
+        const health: unknown = response.ok ? await response.json() : null
+        const up =
+          typeof health === 'object' &&
+          health !== null &&
+          'status' in health &&
+          health.status === 'UP'
+
+        if (!controller.signal.aborted) {
+          setBackendStatus(up ? 'Up' : 'Unavailable')
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setBackendStatus('Unavailable')
+        }
+      })
+
+    return () => controller.abort()
+  }, [])
+
   return (
     <main className="shell">
       <header className="shell-header">
@@ -14,6 +42,9 @@ function App() {
           <p>
             LoginGuard is a learning project for browser authentication, login
             security, and bot protection with Spring Boot and React.
+          </p>
+          <p>
+            <output>Backend status: {backendStatus}</output>
           </p>
         </div>
         <div className="lock-illustration" aria-hidden="true">
