@@ -33,9 +33,9 @@ frontend-build:
 frontend-test:
     mise exec -- npm --prefix frontend run verify
 
-# Start Vite preview and run the browser and accessibility tests.
+# Run the browser and accessibility tests with Spring Boot and Vite preview.
 browser-test: frontend-build
-    mise exec -- npm --prefix frontend run test:e2e
+    direnv exec . mise exec -- npm --prefix frontend run test:e2e
 
 # Verify both projects.
 test: backend-test frontend-test

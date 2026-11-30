@@ -1,6 +1,19 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
+test('the landing page reports health from the backend through Vite', async ({
+  page,
+}) => {
+  const [health] = await Promise.all([
+    page.waitForResponse('/api/health', { timeout: 10_000 }),
+    page.goto('/'),
+  ])
+
+  expect(health.ok()).toBe(true)
+  expect(await health.json()).toEqual({ status: 'UP' })
+  await expect(page.getByRole('status')).toHaveText('Backend status: Up')
+})
+
 test('the landing page exposes its source link to keyboard users', async ({
   page,
 }) => {

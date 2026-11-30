@@ -2,7 +2,7 @@
 
 LoginGuard starts as a Spring Boot security lab and grows into a platform that generates runnable Spring Boot starter apps. The first public release serves the Sessions + Rate limiting starter and supports validated custom generation in one AWS region. JWT-protected APIs and company SSO follow.
 
-The current scaffold includes a React landing page, a Spring Boot backend and a PostgreSQL migration.
+The React landing page shows the Spring Boot backend’s health. PostgreSQL stores application data and Flyway applies its schema migration.
 
 ## Getting started
 
@@ -31,6 +31,8 @@ In a second terminal, run the following from the repository root, then open [htt
 mise exec -- npm --prefix frontend ci
 mise exec -- npm --prefix frontend run dev
 ```
+
+The landing page reads `/api/health` through Vite, which forwards `/api` requests to Spring Boot on port `8080`.
 
 ## Configuration
 
@@ -61,12 +63,12 @@ Frontend verification checks formatting, runs type-aware lint and component test
 mise exec -- npm --prefix frontend run verify
 ```
 
-Run browser and accessibility tests separately against the production build served by Playwright. The landing page suite uses Vite preview on loopback port `15174`.
+Run browser and accessibility tests with PostgreSQL running. Playwright serves the production build with Vite preview on loopback port `15174` and starts Spring Boot on loopback port `8080` or reuses a running local instance.
 
 ```bash
 mise exec -- npm --prefix frontend exec -- playwright install --with-deps chromium
 mise exec -- npm --prefix frontend run build
-mise exec -- npm --prefix frontend run test:e2e
+direnv exec . mise exec -- npm --prefix frontend run test:e2e
 ```
 
 For security scan commands, reports, and CI setup, see [development tooling](docs/development-tooling.md).
