@@ -17,11 +17,11 @@ jobs:
     name: Backend verification
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    env:
+    env: &postgres_env
       POSTGRES_DB: loginguard
       POSTGRES_USER: loginguard
       POSTGRES_PASSWORD: loginguard-ci
-    services:
+    services: &postgres_service
       postgres:
         image: postgres:17
         env:
@@ -94,6 +94,8 @@ jobs:
     name: End-to-end and accessibility
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    env: *postgres_env
+    services: *postgres_service
     defaults:
       run:
         working-directory: frontend
@@ -110,6 +112,8 @@ jobs:
           mise exec -- npm ci
           mise exec -- npm exec -- playwright install --with-deps chromium
       - name: Test the production build in Chromium
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           mise exec -- npm run build
           mise exec -- npm run test:e2e
