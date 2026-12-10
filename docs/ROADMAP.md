@@ -29,7 +29,7 @@ The platform maintains templates, supported combinations and overrides, tested d
 
 ## First public release
 
-Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Follow-up work includes JWT-protected APIs, company SSO, the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
+Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the read-only audit view, and Runbook Search adoption. The additional identity exercises are not first-release gates. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
 
 ## Golden paths
 
@@ -38,6 +38,34 @@ Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP down
 | Sessions + Rate limiting | Login rotates the session identifier. After selective revocation, only the revoked browser loses access on its next protected request. Two instances enforce one allowance and a throttled request receives 429 with Retry-After. |
 | JWT-protected API | A token with the expected signature, issuer, audience and scope works. Invalid credentials receive 401. Authenticated callers lacking permission receive 403. A browser cookie alone cannot authorize the API. |
 | Company SSO | Two OIDC clients can use one provider login. The authorization-code flow uses PKCE S256 and separate client registrations and cookies. Logging out of one app has the documented effect on both apps and the provider session. |
+
+## Authentication and identity curriculum
+
+The following phases extend the lab and its reusable golden paths. Phase 1 is part of the existing first public release; phases 2–4 are post-release work, not additional release gates. Finish and verify each slice before packaging it as a supported starter. Use Spring Security and established identity providers rather than implementing authentication protocols or cryptographic primitives from scratch.
+
+| Phase | Concepts and build | Evidence to close it |
+| --- | --- | --- |
+| 1. Session-based security | Authentication, authorization, adaptive salted password hashing, server-side sessions, CSRF, logout, revocation and distributed rate limiting. Use the existing Sessions + Rate limiting golden path. | Verify the existing milestone 2 and authorization contract, including password verification without plaintext storage, session fixation protection, cross-account denial and throttling across replicas. |
+| 2. Token-based security | JWT-protected API, OAuth access tokens, scopes, expiry, refresh-token handling and revocation. Use local Keycloak as issuer and Spring Security as resource server. Keep the browser's refresh credential server-side where applicable; use provider-supported rotation and reuse detection rather than building a token issuer. | Verify signature, issuer, audience, expiry and scope; reject ID tokens as API credentials; exercise expiry, refresh, signing-key rotation and logout/revocation. Record whether existing access tokens remain valid until expiry and the maximum stale-permission interval. |
+| 3. Enterprise identity | OAuth 2.0 delegated authorization, OpenID Connect authentication, company SSO, MFA and provider integration. Reuse local Keycloak for the initial exercise; Cognito is a later managed-provider comparison. Add an example role/permission mapping, not a universal business authorization model. | Verify authorization code with PKCE, state and nonce where applicable, two separate clients sharing an identity-provider session, documented logout behavior, and provider-enforced MFA for a privileged action or login policy. Verify role mapping and denied access. |
+| 4. Machine and agent identity | API keys, OAuth client credentials, scoped service identities, delegated agent access, credential expiry, rotation and revocation, and per-identity rate limits. Separate interactive human, autonomous agent and third-party application trust policies. | Verify independent credentials and audit attribution, least-privilege scopes, cross-identity isolation, expiry/rotation/revocation and rejection of credentials at endpoints for which they are not intended. Demonstrate that a delegated agent cannot exceed the user's granted permissions or the agent's own policy. |
+
+### Machine and agent trust model
+
+| Caller | Credential and policy |
+| --- | --- |
+| Interactive human | Browser session or OIDC-backed login; resource-specific permissions and step-up MFA for sensitive actions where supported. |
+| Delegated agent | Dedicated, short-lived, scoped access with explicit delegation and revocation; record both the acting agent and delegating user when applicable. Do not reuse the user's browser session or give agents blanket user privileges. |
+| Third-party application or service | Individually registered service identity; OAuth client credentials for its own permissions or an API key for a deliberately scoped integration. No implicit end-user authority. |
+
+Store only a digest of high-entropy API keys (and a non-secret identifier for lookup); reveal the secret only on creation, exclude it from logs and starter artifacts, support rotation/revocation, and enforce permissions server-side. Treat API keys as bearer credentials, not as proof of human identity. Use appropriate provider-supported delegated flows for user-authorized access; client credentials alone do not represent a user. Apply credential-specific policies based on verified identity and trusted server configuration, not a caller-supplied token-type label. Audit sensitive actions and denied requests without recording secrets.
+
+### Learning and packaging boundaries
+
+- Distinguish authentication (identity) from authorization (permission), session identifiers from self-contained access tokens, and OAuth 2.0 authorization from OIDC authentication. JWT is a token format, not an authentication or revocation strategy by itself.
+- For each new golden path, document the trust boundary, credential lifecycle, failure modes, threat assumptions and reproducible integration tests. Reuse the release manifest, CI checks and versioned ZIP upgrade/rollback contract from the first release.
+- Application teams remain responsible for their business roles, data ownership rules, secrets and provider registration. Provide secure defaults and extension points rather than a custom identity provider or a universal RBAC system.
+- Keep the existing first-release handoff and AWS deployment milestones unchanged. Evaluate additional golden paths independently; do not add them to the supported catalog until their contracts pass.
 
 ## Non-functional requirements
 
@@ -85,4 +113,4 @@ The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy l
 | --- | --- |
 | Redis-backed sessions | A consumer needs Redis for session storage. Run the same ownership and revocation suite as PostgreSQL. |
 | Cognito user pool | Repeat the SSO or JWT consumer checks with a managed issuer and document provider differences. Add client credentials when a machine caller has its own requirement. |
-| Additional identity and defense studies | Compare WorkOS AuthKit/Radar, Auth0, Cognito and Keycloak against implemented behavior. Study managed recovery, MFA, bot protection, pricing and operating responsibility before adding integrations. |
+| Additional identity and defense studies | Compare WorkOS AuthKit/Radar, Auth0, Cognito and Keycloak against implemented behavior. Study managed recovery, provider MFA capabilities, bot protection, pricing and operating responsibility before adding integrations. The phased MFA and machine-identity exercises are defined in the authentication and identity curriculum. |
