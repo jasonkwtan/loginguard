@@ -49,6 +49,8 @@ LoginGuard uses `15432` for PostgreSQL and `15173` for Vite so it can run on Win
 
 Spring and local database clients connect to `localhost:15432` by default. Compose publishes the container’s port `5432` on the host’s IPv4 loopback address (`127.0.0.1`) using the configured host port. The named volume preserves data between restarts, including the database credentials set at initialization.
 
+Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always adds `Secure` to session cookies, including when a proxy terminates HTTPS before forwarding requests to Spring Boot. Use the default profile for local HTTP development.
+
 ## Development
 
 Run checks from the repository root. For routine backend changes, start local PostgreSQL and run Maven verification:
