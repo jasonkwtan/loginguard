@@ -44,47 +44,67 @@
   color: #bacdc6;
 }
 
-.lock-illustration {
-  display: grid;
-  place-items: center;
-  min-height: 15rem;
-  aspect-ratio: 4 / 3;
+.account {
+  padding: clamp(1.25rem, 4vw, 2rem);
   border: 1px solid #38564f;
   border-radius: 0.75rem;
-  background:
-    repeating-radial-gradient(circle at center, transparent 0 2rem, #597e7038 2rem calc(2rem + 1px), transparent calc(2rem + 1px) 4rem),
-    radial-gradient(ellipse at center, #265749, #142825 75%);
+  background: #142825;
+  overflow-wrap: anywhere;
 }
 
-.lock {
-  position: relative;
+.account h2 {
+  margin: 0 0 1.25rem;
+  font-size: 1.5rem;
+}
+
+.account p {
+  margin: 0 0 1rem;
+}
+
+.account form,
+.account label {
   display: grid;
-  place-items: center;
-  width: 5rem;
-  height: 3.75rem;
-  margin-top: 1.5rem;
-  border: 2px solid #a8f3d1;
-  border-radius: 0.625rem;
-  background: #183b32;
+  gap: 0.375rem;
 }
 
-.lock::before {
-  position: absolute;
-  bottom: 100%;
-  width: 2.625rem;
-  height: 1.75rem;
-  border: 2px solid #a8f3d1;
-  border-bottom: 0;
-  border-radius: 1.5rem 1.5rem 0 0;
-  content: '';
+.account form {
+  gap: 1rem;
 }
 
-.lock::after {
-  width: 0.375rem;
-  height: 1rem;
-  border-radius: 1rem;
+.account input,
+.account button {
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #597e70;
+  border-radius: 0.375rem;
+  font: inherit;
+}
+
+.account input {
+  color: inherit;
+  background: #0c1717;
+}
+
+.account button {
+  justify-self: start;
+  color: #0c1717;
   background: #a8f3d1;
-  content: '';
+  font-weight: 650;
+}
+
+.account button:disabled {
+  opacity: 0.65;
+}
+
+.account :focus-visible {
+  outline: 2px solid #a8f3d1;
+  outline-offset: 3px;
+}
+
+.account [role='alert'] {
+  margin: 1rem 0 0;
+  color: #ffd0c5;
 }
 
 .focus {
@@ -118,10 +138,5 @@
   .intro,
   .focus dl {
     grid-template-columns: 1fr;
-  }
-
-  .lock-illustration {
-    min-height: 11rem;
-    aspect-ratio: 2 / 1;
   }
 }

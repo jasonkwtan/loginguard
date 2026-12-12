@@ -2,7 +2,7 @@
 
 LoginGuard starts as a Spring Boot security lab and grows into a platform that generates runnable Spring Boot starter apps. The first public release serves the Sessions + Rate limiting starter and supports validated custom generation in one AWS region. JWT-protected APIs and company SSO follow.
 
-The React landing page shows the Spring Boot backend’s health. PostgreSQL stores application data and Flyway applies its schema migration.
+The React app shows backend health and lets a local demo user sign in, view their account, and sign out. PostgreSQL stores users and sessions, and Flyway applies the schema migrations.
 
 ## Getting started
 
@@ -34,6 +34,21 @@ mise exec -- npm --prefix frontend run dev
 
 The landing page reads `/api/health` through Vite, which forwards `/api` requests to Spring Boot on port `8080`.
 
+### Create a local demo account
+
+With PostgreSQL running, stop the backend and start it with the `local-demo` profile. Enter a private demo password of at least 12 characters and at most 72 UTF-8 bytes when prompted.
+
+```bash
+read -rsp 'Demo password: ' demo_password
+printf '\n'
+SPRING_PROFILES_ACTIVE=local-demo SERVER_ADDRESS=127.0.0.1 \
+  LOGINGUARD_DEMO_EMAIL=demo@example.test LOGINGUARD_DEMO_PASSWORD="$demo_password" \
+  direnv exec . mise exec -- ./backend/mvnw -f backend/pom.xml spring-boot:run
+unset demo_password
+```
+
+Sign in with `demo@example.test` and the password you entered. The profile inserts a password hash on first use and preserves an existing account with the same email. To create a second user, repeat the command with another `.test` email. Once provisioned, demo accounts can sign in after a normal backend restart. Use a local database for demo accounts. The provisioning profile is disabled when `prod` is active.
+
 ## Configuration
 
 Compose reads `.env` directly. The `direnv exec .` commands above and below load the same settings for Spring Boot.
@@ -51,6 +66,8 @@ Spring and local database clients connect to `localhost:15432` by default. Compo
 
 Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always adds `Secure` to session cookies, including when a proxy terminates HTTPS before forwarding requests to Spring Boot. Use the default profile for local HTTP development.
 
+Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
+
 ## Development
 
 Run checks from the repository root. For routine backend changes, start local PostgreSQL and run Maven verification:
@@ -65,7 +82,7 @@ Frontend verification checks formatting, runs type-aware lint and component test
 mise exec -- npm --prefix frontend run verify
 ```
 
-Run browser and accessibility tests with PostgreSQL running. Playwright serves the production build with Vite preview on loopback port `15174` and starts Spring Boot on loopback port `8080` or reuses a running local instance.
+Run browser and accessibility tests with PostgreSQL running and port `8080` free. Playwright serves the production build with Vite preview on loopback port `15174` and starts its own Spring Boot process on loopback port `8080`. The test process provisions a generated demo account in the configured database.
 
 ```bash
 mise exec -- npm --prefix frontend exec -- playwright install --with-deps chromium
@@ -118,7 +135,7 @@ direnv exec . bash -eu -c '
 
 The React 19 and TypeScript frontend lives in [frontend/](frontend/). The Java 25 backend in [backend/](backend/) uses Spring Boot 4.2, Spring Security, and Spring Data JPA. PostgreSQL 17 stores application data. Flyway applies [versioned migrations](backend/src/main/resources/db/migration/), and Hibernate validates entity mappings at startup.
 
-The design starts with a modular monolith. The first browser authentication flow will use server-side sessions and CSRF protection.
+The lab is a modular monolith. The browser authentication flow uses server-side sessions and CSRF protection.
 
 ## Project plan
 
