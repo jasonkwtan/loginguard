@@ -10,12 +10,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -27,6 +32,9 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SessionLoginTests {
 
+    private static final String PASSWORD = "session & login+test%";
+
+    private final String email = UUID.randomUUID() + "+session@example.test";
     private final Set<String> issuedSessionIds = new HashSet<>();
 
     @LocalServerPort
@@ -44,40 +52,50 @@ class SessionLoginTests {
     @Autowired
     private Environment environment;
 
-    @Test
-    void requiresCsrfAndRotatesTheSessionBeforeGrantingAccountAccess() throws Exception {
-        var email = UUID.randomUUID() + "+session@example.test";
-        var password = "session & login+test%";
+    @BeforeEach
+    void createUser() {
         jdbc.update(
                 "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
                 UUID.randomUUID(),
                 email,
-                passwords.encode(password));
+                passwords.encode(PASSWORD));
+    }
 
+    @AfterEach
+    void removeTestData() {
+        for (var sessionId : issuedSessionIds) {
+            jdbc.update("DELETE FROM spring_session WHERE session_id = ?", sessionId);
+        }
+        jdbc.update("DELETE FROM spring_session WHERE principal_name = ?", email);
+        jdbc.update("DELETE FROM users WHERE email = ?", email);
+    }
+
+    @Test
+    void requiresCsrfAndRotatesTheSessionBeforeGrantingAccountAccess() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             assertThat(send(client, request("/api/account").GET()).statusCode()).isEqualTo(401);
 
             var csrf = send(client, request("/api/csrf").GET());
             assertThat(csrf.statusCode()).isEqualTo(200);
             var anonymousCookie = sessionCookie(csrf);
-            var token = json.readTree(csrf.body()).get("token").stringValue();
+            var token = csrfToken(csrf);
             assertThat(anonymousCookie.isHttpOnly()).isTrue();
             assertThat(anonymousCookie.getSecure()).isEqualTo(environment.matchesProfiles("prod"));
             assertThat(csrf.headers().allValues("Set-Cookie"))
                     .anySatisfy(
                             header -> assertThat(header).startsWith("SESSION=").contains("SameSite=Lax"));
 
-            assertThat(send(client, login(anonymousCookie, email, password)).statusCode())
+            assertThat(send(client, login(anonymousCookie, email, PASSWORD)).statusCode())
                     .isEqualTo(403);
-            assertThat(send(client, login(anonymousCookie, email, password).header("X-CSRF-TOKEN", "invalid-token"))
+            assertThat(send(client, login(anonymousCookie, email, PASSWORD).header("X-CSRF-TOKEN", "invalid-token"))
                             .statusCode())
                     .isEqualTo(403);
 
             var otherCsrf = send(client, request("/api/csrf").GET());
             assertThat(otherCsrf.statusCode()).isEqualTo(200);
             assertThat(sessionCookie(otherCsrf).getValue()).isNotEqualTo(anonymousCookie.getValue());
-            var otherToken = json.readTree(otherCsrf.body()).get("token").stringValue();
-            assertThat(send(client, login(anonymousCookie, email, password).header("X-CSRF-TOKEN", otherToken))
+            var otherToken = csrfToken(otherCsrf);
+            assertThat(send(client, login(anonymousCookie, email, PASSWORD).header("X-CSRF-TOKEN", otherToken))
                             .statusCode())
                     .isEqualTo(403);
 
@@ -85,7 +103,7 @@ class SessionLoginTests {
                             .statusCode())
                     .isEqualTo(401);
 
-            var login = send(client, login(anonymousCookie, email, password).header("X-CSRF-TOKEN", token));
+            var login = send(client, login(anonymousCookie, email, PASSWORD).header("X-CSRF-TOKEN", token));
             assertThat(login.statusCode()).isEqualTo(204);
             var authenticatedCookie = sessionCookie(login);
             assertThat(authenticatedCookie.getValue()).isNotEqualTo(anonymousCookie.getValue());
@@ -107,13 +125,94 @@ class SessionLoginTests {
                             .GET());
             assertThat(account.statusCode()).isEqualTo(200);
             assertThat(json.readTree(account.body()).get("email").stringValue()).isEqualTo(email);
-        } finally {
-            for (var sessionId : issuedSessionIds) {
-                jdbc.update("DELETE FROM spring_session WHERE session_id = ?", sessionId);
-            }
-            jdbc.update("DELETE FROM spring_session WHERE principal_name = ?", email);
-            jdbc.update("DELETE FROM users WHERE email = ?", email);
+            assertThat(send(
+                                    client,
+                                    request("/api/logout")
+                                            .header("Cookie", authenticatedCookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(403);
+            assertThat(send(client, logout(authenticatedCookie)).statusCode()).isEqualTo(403);
+            assertThat(send(client, logout(authenticatedCookie).header("X-CSRF-TOKEN", otherToken))
+                            .statusCode())
+                    .isEqualTo(403);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", authenticatedCookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(200);
+
+            var freshCsrf = send(
+                    client,
+                    request("/api/csrf")
+                            .header("Cookie", authenticatedCookie.toString())
+                            .GET());
+            var logout = send(client, logout(authenticatedCookie).header("X-CSRF-TOKEN", csrfToken(freshCsrf)));
+            assertThat(logout.statusCode()).isEqualTo(204);
+            assertThat(sessionCookie(logout).getMaxAge()).isZero();
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", authenticatedCookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(401);
+            assertThat(jdbc.queryForObject(
+                            "SELECT COUNT(*) FROM spring_session WHERE principal_name = ?", Integer.class, email))
+                    .isZero();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void expiredSessionsCannotReadTheAccount(boolean absoluteExpiry) throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var csrf = send(client, request("/api/csrf").GET());
+            var login =
+                    send(client, login(sessionCookie(csrf), email, PASSWORD).header("X-CSRF-TOKEN", csrfToken(csrf)));
+            assertThat(login.statusCode()).isEqualTo(204);
+            var cookie = sessionCookie(login);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", cookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(200);
+
+            var now = Instant.now();
+            int updated = absoluteExpiry
+                    ? jdbc.update(
+                            "UPDATE spring_session SET creation_time = ? WHERE principal_name = ?",
+                            now.minus(Duration.ofHours(8)).toEpochMilli(),
+                            email)
+                    : jdbc.update(
+                            "UPDATE spring_session SET last_access_time = ?, expiry_time = ? WHERE principal_name = ?",
+                            now.minus(Duration.ofMinutes(31)).toEpochMilli(),
+                            now.minus(Duration.ofMinutes(1)).toEpochMilli(),
+                            email);
+            assertThat(updated).isEqualTo(1);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", cookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(401);
+            assertThat(jdbc.queryForObject(
+                            "SELECT COUNT(*) FROM spring_session WHERE principal_name = ?", Integer.class, email))
+                    .isZero();
+        }
+    }
+
+    private String csrfToken(HttpResponse<String> response) {
+        return json.readTree(response.body()).get("token").stringValue();
+    }
+
+    private HttpRequest.Builder logout(HttpCookie cookie) {
+        return request("/api/logout").header("Cookie", cookie.toString()).POST(HttpRequest.BodyPublishers.noBody());
     }
 
     private HttpRequest.Builder request(String path) {

@@ -35,3 +35,6 @@ management:
       show-components: never
       probes:
         enabled: false
+loginguard:
+  session:
+    max-age: 8h

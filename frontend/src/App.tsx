@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import AccountPanel from './AccountPanel'
 import './App.css'
 
 function App() {
@@ -47,9 +48,7 @@ function App() {
             <output>Backend status: {backendStatus}</output>
           </p>
         </div>
-        <div className="lock-illustration" aria-hidden="true">
-          <span className="lock" />
-        </div>
+        <AccountPanel />
       </section>
 
       <section className="focus" aria-labelledby="focus-title">
