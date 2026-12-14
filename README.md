@@ -47,7 +47,9 @@ SPRING_PROFILES_ACTIVE=local-demo SERVER_ADDRESS=127.0.0.1 \
 unset demo_password
 ```
 
-Sign in with `demo@example.test` and the password you entered. The profile inserts a password hash on first use and preserves an existing account with the same email. To create a second user, repeat the command with another `.test` email. Once provisioned, demo accounts can sign in after a normal backend restart. Use a local database for demo accounts. The provisioning profile is disabled when `prod` is active.
+Sign in with `demo@example.test` and the password you entered. Provisioning the same email again keeps the original password. To create a second user, repeat the command with another `.test` email.
+
+Demo accounts persist in PostgreSQL and can still sign in after you disable the profile. Create them only in a database dedicated to local development or testing, separate from staging and production data. The provisioning profile is disabled when `prod` is active.
 
 ## Configuration
 
