@@ -12,7 +12,9 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Milestone 2 started.** Flyway creates the Spring Session JDBC tables, and sessions expire after 30 minutes of inactivity. `GET /api/csrf` provides a token for the form-encoded `POST /api/login` with `email` and `password` fields. `GET /api/account` returns the authenticated account's email. Real HTTP tests against PostgreSQL verify anonymous denial, rejection of missing, invalid and cross-session CSRF tokens, invalid credentials, login session rotation, and account access with the rotated cookie. The [production profile](../README.md#configuration) forces `Secure` on session cookies.
 
-**Next task.** Add the React sign-in and account flow with a documented way to provision local demo users. Add and verify CSRF-protected logout and an absolute session lifetime before implementing owner-scoped session listing and revocation. Follow the [authorization contract](#authorization-contract).
+**Browser session flow verified.** React signs in, restores the account after a reload, and signs out. The [local demo profile](../README.md#create-a-local-demo-account) provisions users with hashed passwords. CSRF-protected `POST /api/logout` invalidates the session and expires its cookie. Sessions also expire eight hours after creation, even while active. Maven verification passed against PostgreSQL. Frontend verification and all four Chromium checks passed, including invalid credentials, account restoration, sign-out, and landing-page accessibility.
+
+**Next task.** Add owner-scoped session listing and revocation with opaque display handles. Verify anonymous denial, selective revocation, and cross-account requests returning the same 404 as unknown handles. Follow the [authorization contract](#authorization-contract).
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
