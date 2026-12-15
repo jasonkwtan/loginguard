@@ -39,7 +39,9 @@ function App() {
 
       <section className="intro" aria-labelledby="intro-title">
         <div className="intro-copy">
-          <h1 id="intro-title">Explore how secure sign-in works.</h1>
+          <h1 id="intro-title">
+            Explore how secure <span>sign-in</span> works.
+          </h1>
           <p>
             LoginGuard is a learning project for browser authentication, login
             security, and bot protection with Spring Boot and React.
@@ -48,7 +50,12 @@ function App() {
             <output>Backend status: {backendStatus}</output>
           </p>
         </div>
-        <AccountPanel />
+        <div className="sign-in-panel">
+          <div className="lock-illustration" aria-hidden="true">
+            <span className="lock" />
+          </div>
+          <AccountPanel />
+        </div>
       </section>
 
       <section className="focus" aria-labelledby="focus-title">
