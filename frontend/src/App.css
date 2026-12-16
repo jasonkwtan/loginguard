@@ -140,3 +140,8 @@
     grid-template-columns: 1fr;
   }
 }
+
+.account button.switch {
+  background: transparent;
+  color: #a8f3d1;
+}

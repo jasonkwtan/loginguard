@@ -34,6 +34,12 @@ mise exec -- npm --prefix frontend run dev
 
 The landing page reads `/api/health` through Vite, which forwards `/api` requests to Spring Boot on port `8080`.
 
+### Sign up locally
+
+Choose **Sign up** on the sign-in form. Use a disposable email address and a unique test password with at least 12 characters and at most 72 UTF-8 bytes. Confirm the password, then sign in separately. Email matching is case-sensitive. Registering an existing email leaves the original password unchanged.
+
+Registration persists in PostgreSQL. Use only local or private test environments until email verification and abuse controls are in place. The `prod` profile disables registration.
+
 ### Create a local demo account
 
 With PostgreSQL running, stop the backend and start it with the `local-demo` profile. Enter a private demo password of at least 12 characters and at most 72 UTF-8 bytes when prompted.
@@ -68,7 +74,7 @@ Spring and local database clients connect to `localhost:15432` by default. Compo
 
 Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always adds `Secure` to session cookies, including when a proxy terminates HTTPS before forwarding requests to Spring Boot. Use the default profile for local HTTP development.
 
-Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
+Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-up, sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
 
 ## Development
 
@@ -84,7 +90,7 @@ Frontend verification checks formatting, runs type-aware lint and component test
 mise exec -- npm --prefix frontend run verify
 ```
 
-Run browser and accessibility tests with PostgreSQL running and port `8080` free. Playwright serves the production build with Vite preview on loopback port `15174` and starts its own Spring Boot process on loopback port `8080`. The test process provisions a generated demo account in the configured database.
+Run browser and accessibility tests with PostgreSQL running and port `8080` free. Playwright serves the production build with Vite preview on loopback port `15174` and starts its own Spring Boot process on loopback port `8080`. The test process provisions a generated demo account and registers a disposable account in the configured database.
 
 ```bash
 mise exec -- npm --prefix frontend exec -- playwright install --with-deps chromium

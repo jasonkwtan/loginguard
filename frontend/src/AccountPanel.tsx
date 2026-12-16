@@ -1,12 +1,17 @@
 import { type FormEvent, useEffect, useState } from 'react'
 
 type Account =
-  | { status: 'loading' | 'unavailable' | 'signed-out' }
+  | { status: 'loading' | 'unavailable' }
+  | { status: 'signed-out'; signupEnabled: boolean }
   | { status: 'signed-in'; email: string }
 
 async function readAccount(signal?: AbortSignal): Promise<Account> {
   const response = await fetch('/api/account', { signal })
-  if (response.status === 401) return { status: 'signed-out' }
+  if (response.status === 401)
+    return {
+      status: 'signed-out',
+      signupEnabled: response.headers.get('Signup-Enabled') === 'true',
+    }
   if (!response.ok) return { status: 'unavailable' }
 
   const account: unknown = await response.json()
@@ -21,7 +26,7 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
   return { status: 'unavailable' }
 }
 
-async function postWithCsrf(path: string, body?: URLSearchParams) {
+async function postWithCsrf(path: string, body?: URLSearchParams | string) {
   const response = await fetch('/api/csrf')
   if (!response.ok) throw new Error('Could not start a secure request')
 
@@ -38,13 +43,20 @@ async function postWithCsrf(path: string, body?: URLSearchParams) {
   }
   return fetch(path, {
     method: 'POST',
-    headers: { [csrf.headerName]: csrf.token },
+    headers: {
+      [csrf.headerName]: csrf.token,
+      ...(typeof body === 'string'
+        ? { 'Content-Type': 'application/json' }
+        : {}),
+    },
     body,
   })
 }
 
 export default function AccountPanel() {
   const [account, setAccount] = useState<Account>({ status: 'loading' })
+  const [signup, setSignup] = useState(false)
+  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -65,27 +77,56 @@ export default function AccountPanel() {
     )
   }
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
+  async function submitCredentials(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const email = form.get('email')
     const password = form.get('password')
     if (typeof email !== 'string' || typeof password !== 'string') return
 
-    const body = new URLSearchParams({ email, password })
+    setNotice('')
+    if (signup && password !== form.get('confirmation')) {
+      setError('Passwords must match.')
+      return
+    }
+    const failure = signup
+      ? 'Sign-up failed. Try again.'
+      : 'Sign-in failed. Try again.'
     setBusy(true)
     setError('')
     try {
-      const response = await postWithCsrf('/api/login', body)
+      if (signup) {
+        const response = await postWithCsrf(
+          '/api/signup',
+          JSON.stringify({ email, password }),
+        )
+        if (response.status === 204) {
+          setSignup(false)
+          setNotice(
+            'If this email was available, your account is ready. Sign in to continue.',
+          )
+        } else {
+          setError(
+            response.status === 400
+              ? 'Check your email and password requirements.'
+              : failure,
+          )
+        }
+        return
+      }
+      const response = await postWithCsrf(
+        '/api/login',
+        new URLSearchParams({ email, password }),
+      )
       if (response.status === 401) {
         setError('Email or password is incorrect.')
       } else if (response.status === 204) {
         await refreshAccount()
       } else {
-        setError('Sign-in failed. Try again.')
+        setError(failure)
       }
     } catch {
-      setError('Sign-in failed. Try again.')
+      setError(failure)
     } finally {
       setBusy(false)
     }
@@ -97,7 +138,10 @@ export default function AccountPanel() {
     try {
       const response = await postWithCsrf('/api/logout')
       if (response.status === 204) {
-        setAccount({ status: 'signed-out' })
+        setAccount({
+          status: 'signed-out',
+          signupEnabled: response.headers.get('Signup-Enabled') === 'true',
+        })
       } else {
         setError('Sign-out failed. Try again.')
       }
@@ -111,7 +155,11 @@ export default function AccountPanel() {
   return (
     <section className="account" aria-labelledby="account-title">
       <h2 id="account-title">
-        {account.status === 'signed-out' ? 'Sign in' : 'Your account'}
+        {account.status === 'signed-out'
+          ? signup
+            ? 'Create account'
+            : 'Sign in'
+          : 'Your account'}
       </h2>
       {account.status === 'loading' && <p>Checking your session…</p>}
       {account.status === 'unavailable' && (
@@ -129,21 +177,68 @@ export default function AccountPanel() {
         </>
       )}
       {account.status === 'signed-out' && (
-        <form onSubmit={(event) => void signIn(event)}>
+        <form onSubmit={(event) => void submitCredentials(event)}>
+          {notice && <p role="status">{notice}</p>}
           <label>
             Email
-            <input name="email" type="email" autoComplete="username" required />
+            <input
+              name="email"
+              maxLength={254}
+              type="email"
+              autoComplete="username"
+              required
+            />
           </label>
           <label>
             Password
             <input
               name="password"
               type="password"
-              autoComplete="current-password"
+              key={signup ? 'new' : 'current'}
+              autoComplete={signup ? 'new-password' : 'current-password'}
+              aria-describedby={signup ? 'password-help' : undefined}
               required
             />
           </label>
-          <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {signup && (
+            <>
+              <small id="password-help">
+                Use at least 12 characters, up to 72 UTF-8 bytes.
+              </small>
+              <label>
+                Confirm password
+                <input
+                  type="password"
+                  name="confirmation"
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+            </>
+          )}
+          <button disabled={busy}>
+            {signup
+              ? busy
+                ? 'Creating account…'
+                : 'Create account'
+              : busy
+                ? 'Signing in…'
+                : 'Sign in'}
+          </button>
+          {account.signupEnabled && (
+            <button
+              className="switch"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError('')
+                setNotice('')
+                setSignup(!signup)
+              }}
+            >
+              {signup ? 'Back to sign in' : 'Sign up'}
+            </button>
+          )}
         </form>
       )}
       {error && <p role="alert">{error}</p>}
