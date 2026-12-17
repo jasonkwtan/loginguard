@@ -7,12 +7,13 @@ import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -28,8 +29,8 @@ class SignupController {
 
     record Signup(@NotBlank @Email @Size(max = 254) String email, String password) {}
 
-    @PostMapping("/api/signup")
-    ResponseEntity<Void> register(@Valid @RequestBody Signup signup, BindingResult validation) {
+    @PostMapping(value = "/api/signup", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    ResponseEntity<Void> register(@Valid @ModelAttribute Signup signup, BindingResult validation) {
         var password = signup.password();
         if (validation.hasErrors()
                 || password == null
