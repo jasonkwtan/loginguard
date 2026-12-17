@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AccountPanel from './AccountPanel'
 
@@ -99,4 +105,32 @@ test('keeps the account visible if sign-out fails', async () => {
     'Sign-out failed. Try again.',
   )
   expect(screen.getByText(email)).toBeTruthy()
+})
+
+test('revokes another session with CSRF and refreshes the list', async () => {
+  const current = {
+    handle: 'current',
+    createdAt: '2026-01-01T00:00:00Z',
+    lastAccessedAt: '2026-01-01T00:00:00Z',
+    current: true,
+  }
+  const other = { ...current, handle: 'other', current: false }
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(Response.json([current, other]))
+    .mockResolvedValueOnce(csrfResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json([current]))
+  render(<AccountPanel />)
+  fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke session' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Revoke session' })).toBeNull(),
+  )
+  expect(fetchMock).toHaveBeenCalledWith('/api/sessions/other', {
+    method: 'DELETE',
+    headers: { 'X-CSRF-TOKEN': 'test-token' },
+    body: undefined,
+  })
+  expect(screen.queryByRole('button', { name: 'Revoke session' })).toBeNull()
 })

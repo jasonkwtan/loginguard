@@ -76,6 +76,12 @@ Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always
 
 Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-up, sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
 
+### Manage active sessions
+
+After signing in, select **View sessions** to see your active sessions. Select **Revoke session** to end another session, or **Revoke current session** to sign out here. A revoked browser loses access on its next protected request.
+
+The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{handle}`. Handles are opaque display identifiers. The server returns 404 for unknown and other users' handles.
+
 ## Development
 
 Run checks from the repository root. For routine backend changes, start local PostgreSQL and run Maven verification:

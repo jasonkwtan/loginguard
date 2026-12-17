@@ -131,6 +131,103 @@ class SessionLoginTests {
     }
 
     @Test
+    void listsAndRevokesOnlyTheOwnersSessions() throws Exception {
+        var otherEmail = UUID.randomUUID() + "+other@example.test";
+        jdbc.update(
+                "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
+                UUID.randomUUID(),
+                otherEmail,
+                passwords.encode(PASSWORD));
+        try (var client = HttpClient.newHttpClient()) {
+            assertThat(send(client, request("/api/sessions").GET()).statusCode())
+                    .isEqualTo(401);
+            var first = signIn(client, email);
+            var second = signIn(client, email);
+            var other = signIn(client, otherEmail);
+            var firstList = send(
+                    client,
+                    request("/api/sessions").header("Cookie", first.toString()).GET());
+            assertThat(firstList.statusCode()).isEqualTo(200);
+            var sessions = json.readTree(firstList.body());
+            assertThat(sessions.size()).isEqualTo(2);
+            var firstHandle = sessions.get(0).get("handle").stringValue();
+            var secondHandle = sessions.get(1).get("handle").stringValue();
+            if (!sessions.get(0).get("current").asBoolean()) {
+                var swap = firstHandle;
+                firstHandle = secondHandle;
+                secondHandle = swap;
+            }
+            var otherList = send(
+                    client,
+                    request("/api/sessions").header("Cookie", other.toString()).GET());
+            var otherHandle =
+                    json.readTree(otherList.body()).get(0).get("handle").stringValue();
+            var csrf = send(
+                    client,
+                    request("/api/csrf").header("Cookie", first.toString()).GET());
+            var token = csrfToken(csrf);
+            assertThat(send(client, revoke(first, secondHandle)).statusCode()).isEqualTo(403);
+            assertThat(send(client, revoke(first, otherHandle).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(404);
+            assertThat(send(client, revoke(first, UUID.randomUUID().toString()).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(404);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", other.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(200);
+            assertThat(send(client, revoke(first, secondHandle).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(204);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", second.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(401);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", first.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(200);
+            assertThat(send(client, revoke(first, firstHandle).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(204);
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", first.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(401);
+        } finally {
+            jdbc.update("DELETE FROM spring_session WHERE principal_name = ?", otherEmail);
+            jdbc.update("DELETE FROM users WHERE email = ?", otherEmail);
+        }
+    }
+
+    private HttpCookie signIn(HttpClient client, String address) throws Exception {
+        var csrf = send(client, request("/api/csrf").GET());
+        var response =
+                send(client, login(sessionCookie(csrf), address, PASSWORD).header("X-CSRF-TOKEN", csrfToken(csrf)));
+        assertThat(response.statusCode()).isEqualTo(204);
+        return sessionCookie(response);
+    }
+
+    private HttpRequest.Builder revoke(HttpCookie cookie, String handle) {
+        return request("/api/sessions/" + handle)
+                .header("Cookie", cookie.toString())
+                .DELETE();
+    }
+
+    @Test
     void requiresCsrfAndRotatesTheSessionBeforeGrantingAccountAccess() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             assertThat(send(client, request("/api/account").GET()).statusCode()).isEqualTo(401);

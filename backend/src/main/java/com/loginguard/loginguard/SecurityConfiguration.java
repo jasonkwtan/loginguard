@@ -32,6 +32,8 @@ class SecurityConfiguration {
             http.headers(headers -> headers.addHeaderWriter(new StaticHeadersWriter("Signup-Enabled", "true")));
         }
         var account = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/account");
+        var sessions = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/sessions");
+        var revoke = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/sessions/{handle}");
         var logoutRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/logout");
         return http.authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/csrf")
@@ -42,11 +44,16 @@ class SecurityConfiguration {
                         .permitAll()
                         .requestMatchers(account)
                         .authenticated()
+                        .requestMatchers(sessions, revoke)
+                        .authenticated()
                         .anyRequest()
                         .denyAll())
                 .exceptionHandling(exceptions ->
                         exceptions.authenticationEntryPoint((request, response, failure) -> response.setStatus(
-                                (account.matches(request) ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN).value())))
+                                (account.matches(request) || sessions.matches(request) || revoke.matches(request)
+                                                ? HttpStatus.UNAUTHORIZED
+                                                : HttpStatus.FORBIDDEN)
+                                        .value())))
                 .formLogin(login -> login.loginPage("/api/login")
                         .loginProcessingUrl("/api/login")
                         .usernameParameter("email")

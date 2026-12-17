@@ -18,7 +18,9 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Private deployment.** Exercise the browser flow in a private evaluation environment alongside milestone 2. Deploy a committed revision behind Nginx, check health through the proxy, register a disposable account, sign in, reload and sign out. Restart the app and confirm the account persists. Record the revision and rehearse rollback before expanding access. Keep public registration disabled pending abuse controls and email verification. AWS delivery stays in milestone 4.
 
-**Next task.** Add owner-scoped session listing and revocation with opaque display handles. Verify anonymous denial, selective revocation, and cross-account requests returning the same 404 as unknown handles. Follow the [authorization contract](#authorization-contract).
+**Session management implemented.** Signed-in users can list and revoke their own active sessions using opaque display handles. The server scopes both operations to the authenticated principal. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. Maven verification against PostgreSQL, frontend verification and six Chromium checks passed, including revocation of a second browser's session.
+
+**Next task.** Implement the single-process login rate limit and verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
