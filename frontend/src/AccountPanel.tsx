@@ -28,7 +28,7 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
 
 async function requestWithCsrf(
   path: string,
-  body?: URLSearchParams | string,
+  body?: URLSearchParams,
   method = 'POST',
 ) {
   const response = await fetch('/api/csrf')
@@ -47,12 +47,7 @@ async function requestWithCsrf(
   }
   return fetch(path, {
     method,
-    headers: {
-      [csrf.headerName]: csrf.token,
-      ...(typeof body === 'string'
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-    },
+    headers: { [csrf.headerName]: csrf.token },
     body,
   })
 }
@@ -201,7 +196,7 @@ export default function AccountPanel() {
       if (signup) {
         const response = await requestWithCsrf(
           '/api/signup',
-          JSON.stringify({ email, password }),
+          new URLSearchParams({ email, password }),
         )
         if (response.status === 204) {
           setSignup(false)

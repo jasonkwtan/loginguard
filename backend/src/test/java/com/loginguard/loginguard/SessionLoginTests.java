@@ -123,10 +123,11 @@ class SessionLoginTests {
     }
 
     private HttpRequest.Builder register(HttpCookie cookie, String address, String password) {
-        var body = json.writeValueAsString(java.util.Map.of("email", address, "password", password));
+        var body = "email=" + URLEncoder.encode(address, StandardCharsets.UTF_8) + "&password="
+                + URLEncoder.encode(password, StandardCharsets.UTF_8);
         return request("/api/signup")
                 .header("Cookie", cookie.toString())
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
     }
 
