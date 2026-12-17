@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 // Authentication requests carry credentials and session tokens.
@@ -34,4 +35,27 @@ test('a demo user can sign in, reload their account, and sign out', async ({
 
   await page.reload()
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+})
+
+test('a visitor can create an account and sign in', async ({ page }) => {
+  const email = `signup-${crypto.randomUUID()}@example.test`
+  const password = crypto.randomUUID()
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password').fill('different password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Passwords must match.')
+  const results = await new AxeBuilder({ page }).analyze()
+  expect(results.violations).toEqual([])
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByLabel('Email')).toHaveValue(email)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(
+    page.getByRole('region', { name: 'Your account' }),
+  ).toContainText(email)
 })

@@ -73,6 +73,65 @@ class SessionLoginTests {
     }
 
     @Test
+    void registrationRequiresCsrfAndPreservesExistingCredentials() throws Exception {
+        jdbc.update("DELETE FROM users WHERE email = ?", email);
+        try (var client = HttpClient.newHttpClient()) {
+            var csrf = send(client, request("/api/csrf").GET());
+            var cookie = sessionCookie(csrf);
+            var token = csrfToken(csrf);
+            var signup = register(cookie, email, PASSWORD);
+            var account = send(client, request("/api/account").GET());
+            if (environment.matchesProfiles("prod")) {
+                assertThat(account.headers().firstValue("Signup-Enabled")).isEmpty();
+                assertThat(send(client, signup.header("X-CSRF-TOKEN", token)).statusCode())
+                        .isIn(403, 404);
+                return;
+            }
+            assertThat(account.headers().firstValue("Signup-Enabled")).contains("true");
+            assertThat(send(client, signup).statusCode()).isEqualTo(403);
+            var created = send(client, signup.header("X-CSRF-TOKEN", token));
+            assertThat(created.statusCode()).isEqualTo(204);
+            var duplicate =
+                    send(client, register(cookie, email, "different password").header("X-CSRF-TOKEN", token));
+            assertThat(duplicate.statusCode()).isEqualTo(created.statusCode());
+            assertThat(duplicate.body()).isEqualTo(created.body());
+            assertThat(send(client, request("/api/account").header("Cookie", cookie.toString()))
+                            .statusCode())
+                    .isEqualTo(401);
+            assertThat(send(client, login(cookie, email, PASSWORD).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(204);
+        }
+    }
+
+    @Test
+    void rejectsInvalidRegistrationFields() throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(environment.matchesProfiles("prod"));
+        try (var client = HttpClient.newHttpClient()) {
+            var csrf = send(client, request("/api/csrf").GET());
+            var cookie = sessionCookie(csrf);
+            var token = csrfToken(csrf);
+            for (var password : List.of("short", " ".repeat(15), "é".repeat(37))) {
+                assertThat(send(client, register(cookie, email, password).header("X-CSRF-TOKEN", token))
+                                .statusCode())
+                        .isEqualTo(400);
+            }
+            assertThat(send(client, register(cookie, "invalid", PASSWORD).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(400);
+        }
+    }
+
+    private HttpRequest.Builder register(HttpCookie cookie, String address, String password) {
+        var body = "email=" + URLEncoder.encode(address, StandardCharsets.UTF_8) + "&password="
+                + URLEncoder.encode(password, StandardCharsets.UTF_8);
+        return request("/api/signup")
+                .header("Cookie", cookie.toString())
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+    }
+
+    @Test
     void requiresCsrfAndRotatesTheSessionBeforeGrantingAccountAccess() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             assertThat(send(client, request("/api/account").GET()).statusCode()).isEqualTo(401);
@@ -151,6 +210,12 @@ class SessionLoginTests {
                     request("/api/csrf")
                             .header("Cookie", authenticatedCookie.toString())
                             .GET());
+            assertThat(send(
+                                    client,
+                                    register(authenticatedCookie, email, PASSWORD)
+                                            .header("X-CSRF-TOKEN", csrfToken(freshCsrf)))
+                            .statusCode())
+                    .isEqualTo(403);
             var logout = send(client, logout(authenticatedCookie).header("X-CSRF-TOKEN", csrfToken(freshCsrf)));
             assertThat(logout.statusCode()).isEqualTo(204);
             assertThat(sessionCookie(logout).getMaxAge()).isZero();

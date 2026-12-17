@@ -196,3 +196,8 @@
     margin-inline: auto;
   }
 }
+
+.account button.switch {
+  background: transparent;
+  color: #a8f3d1;
+}

@@ -49,6 +49,13 @@ jobs:
         run: |
           mise exec -- ./backend/mvnw --version
           mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode verify
+      - name: Verify registration is disabled in production
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode test \
+            -Dspring.profiles.active=prod \
+            -Dtest=SessionLoginTests#registrationRequiresCsrfAndPreservesExistingCredentials
       - name: Upload backend reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
