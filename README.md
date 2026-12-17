@@ -122,7 +122,9 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-Git then checks staged YAML and looks for leftover merge conflict markers before each commit. If a check fails, fix the file, stage it again, and retry the commit. The first run downloads the hook environment. GitHub Actions runs the build and PR title checks separately.
+Git then checks staged YAML and looks for leftover merge conflict markers. The hooks also fix missing final newlines and trailing whitespace, preserving Markdown hard line breaks. Prettier formats staged frontend TypeScript files using the installed frontend dependencies and mise. Run `mise exec -- npm --prefix frontend ci` before using the hook.
+
+If a hook changes a file, the commit stops. Review and stage the formatting changes, then retry the commit. The first run downloads the shared hook environment. GitHub Actions runs the build and PR title checks separately.
 
 ### Isolated migration check
 
