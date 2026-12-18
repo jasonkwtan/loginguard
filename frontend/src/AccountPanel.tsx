@@ -28,8 +28,10 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
 
 async function requestWithCsrf(
   path: string,
-  body?: URLSearchParams,
-  method = 'POST',
+  {
+    method = 'POST',
+    body,
+  }: { method?: 'POST' | 'DELETE'; body?: URLSearchParams } = {},
 ) {
   const response = await fetch('/api/csrf')
   if (!response.ok) throw new Error('Could not start a secure request')
@@ -106,8 +108,7 @@ function SessionManager({ onSessionEnded }: { onSessionEnded: () => void }) {
     try {
       const response = await requestWithCsrf(
         `/api/sessions/${encodeURIComponent(session.handle)}`,
-        undefined,
-        'DELETE',
+        { method: 'DELETE' },
       )
       if (response.status === 401) {
         onSessionEnded()
@@ -134,7 +135,8 @@ function SessionManager({ onSessionEnded }: { onSessionEnded: () => void }) {
           {sessions.map((session) => (
             <li key={session.handle}>
               {session.current ? 'Current session' : 'Other session'} · Created{' '}
-              {new Date(session.createdAt).toLocaleString()}{' '}
+              {new Date(session.createdAt).toLocaleString()} · Last accessed{' '}
+              {new Date(session.lastAccessedAt).toLocaleString()}{' '}
               <button
                 type="button"
                 disabled={busy}
@@ -194,10 +196,9 @@ export default function AccountPanel() {
     setError('')
     try {
       if (signup) {
-        const response = await requestWithCsrf(
-          '/api/signup',
-          new URLSearchParams({ email, password }),
-        )
+        const response = await requestWithCsrf('/api/signup', {
+          body: new URLSearchParams({ email, password }),
+        })
         if (response.status === 204) {
           setSignup(false)
           setNotice(
@@ -212,10 +213,9 @@ export default function AccountPanel() {
         }
         return
       }
-      const response = await requestWithCsrf(
-        '/api/login',
-        new URLSearchParams({ email, password }),
-      )
+      const response = await requestWithCsrf('/api/login', {
+        body: new URLSearchParams({ email, password }),
+      })
       if (response.status === 401) {
         setError('Email or password is incorrect.')
       } else if (response.status === 204) {
@@ -301,9 +301,7 @@ export default function AccountPanel() {
           </label>
           {signup && (
             <>
-              <small id="password-help">
-                Use at least 12 characters, up to 72 UTF-8 bytes.
-              </small>
+              <small id="password-help">Use 12 to 128 characters.</small>
               <label>
                 Confirm password
                 <input

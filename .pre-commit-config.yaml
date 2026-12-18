@@ -5,3 +5,13 @@ repos:
       - id: check-yaml
       - id: check-merge-conflict
         args: [--assume-in-merge]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+  - repo: local
+    hooks:
+      - id: prettier
+        name: Format frontend TypeScript with Prettier
+        entry: mise exec -- ./frontend/node_modules/.bin/prettier --write
+        language: system
+        files: ^frontend/.*\.tsx?$

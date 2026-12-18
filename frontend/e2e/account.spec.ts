@@ -65,6 +65,7 @@ test('a visitor can create an account and sign in', async ({ page }) => {
 test('an owner can revoke another browser session', async ({
   page,
   browser,
+  baseURL,
 }) => {
   const email = `sessions-${crypto.randomUUID()}@example.test`
   const password = crypto.randomUUID()
@@ -81,7 +82,7 @@ test('an owner can revoke another browser session', async ({
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByText(email, { exact: true })).toBeVisible()
 
-  const other = await browser.newPage({ baseURL: 'http://127.0.0.1:15174' })
+  const other = await browser.newPage({ baseURL })
   try {
     await other.goto('/')
     await other.getByLabel('Email').fill(email)

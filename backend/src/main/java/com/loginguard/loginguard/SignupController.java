@@ -4,7 +4,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -32,11 +31,7 @@ class SignupController {
     @PostMapping(value = "/api/signup", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     ResponseEntity<Void> register(@Valid @ModelAttribute Signup signup, BindingResult validation) {
         var password = signup.password();
-        if (validation.hasErrors()
-                || password == null
-                || password.isBlank()
-                || password.codePointCount(0, password.length()) < 12
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (validation.hasErrors() || !PasswordPolicy.isValid(password)) {
             return ResponseEntity.badRequest().build();
         }
         jdbc.sql(

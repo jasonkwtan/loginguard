@@ -1,6 +1,6 @@
 # LoginGuard development tooling
 
-Use the [README](../README.md#development) for local commands and [AGENTS.md](../AGENTS.md) to pick checks for a change. The locked Java 25 and Node 26 toolchains, Maven Wrapper, and npm lockfile are shared by contributors and CI. The opt-in pre-commit hook still checks YAML and merge conflict markers.
+Use the [README](../README.md#development) for local commands and [AGENTS.md](../AGENTS.md) to pick checks for a change. The locked Java 25 and Node 26 toolchains, Maven Wrapper, and npm lockfile are shared by contributors and CI. The opt-in pre-commit hooks check YAML and merge conflict markers, fix final newlines and trailing whitespace, and format frontend TypeScript with the project's Prettier installation.
 
 From the repository root, `just backend-test` runs Maven verification with the `direnv` configuration, `just frontend-test` runs `npm run verify`, and `just test` runs both. After installing Chromium, `just browser-test` builds the frontend and runs Playwright. [Just recipes](../justfile)
 
