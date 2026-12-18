@@ -26,7 +26,13 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
   return { status: 'unavailable' }
 }
 
-async function postWithCsrf(path: string, body?: URLSearchParams) {
+async function requestWithCsrf(
+  path: string,
+  {
+    method = 'POST',
+    body,
+  }: { method?: 'POST' | 'DELETE'; body?: URLSearchParams } = {},
+) {
   const response = await fetch('/api/csrf')
   if (!response.ok) throw new Error('Could not start a secure request')
 
@@ -42,10 +48,109 @@ async function postWithCsrf(path: string, body?: URLSearchParams) {
     throw new Error('Invalid CSRF response')
   }
   return fetch(path, {
-    method: 'POST',
+    method,
     headers: { [csrf.headerName]: csrf.token },
     body,
   })
+}
+
+type Session = {
+  handle: string
+  createdAt: string
+  lastAccessedAt: string
+  current: boolean
+}
+
+function isSession(value: unknown): value is Session {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'handle' in value &&
+    typeof value.handle === 'string' &&
+    'createdAt' in value &&
+    typeof value.createdAt === 'string' &&
+    'lastAccessedAt' in value &&
+    typeof value.lastAccessedAt === 'string' &&
+    'current' in value &&
+    typeof value.current === 'boolean'
+  )
+}
+
+function SessionManager({ onSessionEnded }: { onSessionEnded: () => void }) {
+  const [sessions, setSessions] = useState<Session[] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function loadSessions() {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/sessions')
+      if (response.status === 401) {
+        onSessionEnded()
+        return
+      }
+      const data: unknown = response.ok ? await response.json() : null
+      if (!Array.isArray(data) || !data.every(isSession)) {
+        throw new Error('Invalid sessions')
+      }
+      setSessions(data)
+    } catch {
+      setError('Could not load sessions. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revoke(session: Session) {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await requestWithCsrf(
+        `/api/sessions/${encodeURIComponent(session.handle)}`,
+        { method: 'DELETE' },
+      )
+      if (response.status === 401) {
+        onSessionEnded()
+      } else if (response.status === 204) {
+        if (session.current) onSessionEnded()
+        else await loadSessions()
+      } else {
+        setError('Could not revoke session. Refresh and try again.')
+      }
+    } catch {
+      setError('Could not revoke session. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <button type="button" disabled={busy} onClick={() => void loadSessions()}>
+        {sessions ? 'Refresh sessions' : 'View sessions'}
+      </button>
+      {sessions && (
+        <ul aria-label="Active sessions">
+          {sessions.map((session) => (
+            <li key={session.handle}>
+              {session.current ? 'Current session' : 'Other session'} · Created{' '}
+              {new Date(session.createdAt).toLocaleString()} · Last accessed{' '}
+              {new Date(session.lastAccessedAt).toLocaleString()}{' '}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void revoke(session)}
+              >
+                {session.current ? 'Revoke current session' : 'Revoke session'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
 }
 
 export default function AccountPanel() {
@@ -91,10 +196,9 @@ export default function AccountPanel() {
     setError('')
     try {
       if (signup) {
-        const response = await postWithCsrf(
-          '/api/signup',
-          new URLSearchParams({ email, password }),
-        )
+        const response = await requestWithCsrf('/api/signup', {
+          body: new URLSearchParams({ email, password }),
+        })
         if (response.status === 204) {
           setSignup(false)
           setNotice(
@@ -109,10 +213,9 @@ export default function AccountPanel() {
         }
         return
       }
-      const response = await postWithCsrf(
-        '/api/login',
-        new URLSearchParams({ email, password }),
-      )
+      const response = await requestWithCsrf('/api/login', {
+        body: new URLSearchParams({ email, password }),
+      })
       if (response.status === 401) {
         setError('Email or password is incorrect.')
       } else if (response.status === 204) {
@@ -131,7 +234,7 @@ export default function AccountPanel() {
     setBusy(true)
     setError('')
     try {
-      const response = await postWithCsrf('/api/logout')
+      const response = await requestWithCsrf('/api/logout')
       if (response.status === 204) {
         setAccount({
           status: 'signed-out',
@@ -169,6 +272,7 @@ export default function AccountPanel() {
           <button disabled={busy} onClick={() => void signOut()}>
             {busy ? 'Signing out…' : 'Sign out'}
           </button>
+          <SessionManager onSessionEnded={() => void refreshAccount()} />
         </>
       )}
       {account.status === 'signed-out' && (
@@ -197,9 +301,7 @@ export default function AccountPanel() {
           </label>
           {signup && (
             <>
-              <small id="password-help">
-                Use at least 12 characters, up to 72 UTF-8 bytes.
-              </small>
+              <small id="password-help">Use 12 to 128 characters.</small>
               <label>
                 Confirm password
                 <input

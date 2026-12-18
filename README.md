@@ -36,13 +36,13 @@ The landing page reads `/api/health` through Vite, which forwards `/api` request
 
 ### Sign up locally
 
-Choose **Sign up** on the sign-in form. Use a disposable email address and a unique test password with at least 12 characters and at most 72 UTF-8 bytes. Confirm the password, then sign in separately. Email matching is case-sensitive. Registering an existing email leaves the original password unchanged.
+Choose **Sign up** on the sign-in form. Use a disposable email address and a unique, non-blank test password of 12–128 Unicode code points (including multi-byte characters). Confirm the password, then sign in separately. Email matching is case-sensitive. Registering an existing email leaves the original password unchanged.
 
 Registration persists in PostgreSQL. Use only local or private test environments until email verification and abuse controls are in place. The `prod` profile disables registration.
 
 ### Create a local demo account
 
-With PostgreSQL running, stop the backend and start it with the `local-demo` profile. Enter a private demo password of at least 12 characters and at most 72 UTF-8 bytes when prompted.
+With PostgreSQL running, stop the backend and start it with the `local-demo` profile. Enter a private, non-blank demo password of 12–128 Unicode code points when prompted.
 
 ```bash
 read -rsp 'Demo password: ' demo_password
@@ -75,6 +75,18 @@ Spring and local database clients connect to `localhost:15432` by default. Compo
 Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always adds `Secure` to session cookies, including when a proxy terminates HTTPS before forwarding requests to Spring Boot. Use the default profile for local HTTP development.
 
 Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-up, sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
+
+### Password hashing and rollback
+
+New credentials use Argon2id through Spring Security's delegating password encoder, with 19 MiB of memory, two iterations, one lane, a random 16-byte salt and a 32-byte hash. These cost parameters follow the [OWASP password storage baseline](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html); benchmark authentication under expected load before public deployment. Existing `{bcrypt}` hashes remain valid and are not automatically rewritten. Legacy bcrypt authentication rejects input over 72 UTF-8 bytes rather than silently truncating it.
+
+Argon2id hashes are stored with the `{argon2}` prefix, which the previous Spring Security factory also recognizes, but verification requires the Bouncy Castle dependency. An older deployed artifact without that dependency must not be used as the rollback target once Argon2id credentials exist. If deploying against a database shared by multiple app versions, first roll out and verify an Argon2id-compatible reader (with Bouncy Castle installed and bcrypt still the write default), then enable Argon2id writes. Retain that compatible artifact for rollback. A real rollback rehearsal must verify both hash formats against a disposable database; do not restore an old database snapshot that would discard subsequent user changes.
+
+### Manage active sessions
+
+After signing in, select **View sessions** to see your active sessions, including their creation and last-access times. Select **Revoke session** to end another session, or **Revoke current session** to sign out here. A revoked browser loses access on its next protected request.
+
+The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{handle}`. Handles are opaque display identifiers. The server returns 404 for unknown and other users' handles.
 
 ## Development
 

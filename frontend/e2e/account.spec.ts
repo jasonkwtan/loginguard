@@ -34,7 +34,9 @@ test('a demo user can sign in, reload their account, and sign out', async ({
   await expect(page.getByText(email, { exact: true })).toHaveCount(0)
 
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Sign in', exact: true }),
+  ).toBeVisible()
 })
 
 test('a visitor can create an account and sign in', async ({ page }) => {
@@ -58,4 +60,46 @@ test('a visitor can create an account and sign in', async ({ page }) => {
   await expect(
     page.getByRole('region', { name: 'Your account' }),
   ).toContainText(email)
+})
+
+test('an owner can revoke another browser session', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const email = `sessions-${crypto.randomUUID()}@example.test`
+  const password = crypto.randomUUID()
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign up' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Sign in', exact: true }),
+  ).toBeVisible()
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+
+  const other = await browser.newPage({ baseURL })
+  try {
+    await other.goto('/')
+    await other.getByLabel('Email').fill(email)
+    await other.getByLabel('Password', { exact: true }).fill(password)
+    await other.getByRole('button', { name: 'Sign in' }).click()
+    await expect(other.getByText(email, { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'View sessions' }).click()
+    await page
+      .getByRole('button', { name: 'Revoke session', exact: true })
+      .click()
+    await expect(
+      page.getByRole('button', { name: 'Revoke session', exact: true }),
+    ).toHaveCount(0)
+    await other.reload()
+    await expect(other.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    await expect(page.getByText(email, { exact: true })).toBeVisible()
+  } finally {
+    await other.close()
+  }
 })

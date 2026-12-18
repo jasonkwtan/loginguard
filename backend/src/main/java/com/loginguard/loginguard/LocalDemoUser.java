@@ -1,6 +1,5 @@
 package com.loginguard.loginguard;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,9 +23,9 @@ class LocalDemoUser {
         if (email.length() > 254 || !email.matches("[^\\s@]+@[^\\s@]+\\.test")) {
             throw new IllegalArgumentException("Demo email must be under 255 characters and use a .test domain");
         }
-        if (password.isBlank() || password.length() < 12 || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+        if (!PasswordPolicy.isValid(password)) {
             throw new IllegalArgumentException(
-                    "Demo password must have at least 12 characters and at most 72 UTF-8 bytes");
+                    "Demo password must have between 12 and 128 Unicode code points and must not be blank");
         }
         jdbc.sql(
                         "INSERT INTO users (id, email, password_hash) VALUES (:id, :email, :hash) ON CONFLICT (email) DO NOTHING")

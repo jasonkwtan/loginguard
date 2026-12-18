@@ -1,9 +1,22 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import AccountPanel from './AccountPanel'
 
 const email = 'demo@example.test'
 const fetchMock = vi.fn<typeof fetch>()
+const currentSession = {
+  handle: 'current',
+  createdAt: '2026-01-01T00:00:00Z',
+  lastAccessedAt: '2026-01-01T01:00:00Z',
+  current: true,
+}
+const otherSession = { ...currentSession, handle: 'other', current: false }
 
 beforeEach(() => {
   fetchMock.mockReset()
@@ -99,4 +112,67 @@ test('keeps the account visible if sign-out fails', async () => {
     'Sign-out failed. Try again.',
   )
   expect(screen.getByText(email)).toBeTruthy()
+})
+
+test('revokes another session with CSRF and refreshes the list', async () => {
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(Response.json([currentSession, otherSession]))
+    .mockResolvedValueOnce(csrfResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json([currentSession]))
+  render(<AccountPanel />)
+  fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
+  const revoke = await screen.findByRole('button', { name: 'Revoke session' })
+  expect(screen.getAllByText(/Last accessed/)).toHaveLength(2)
+  fireEvent.click(revoke)
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Revoke session' })).toBeNull(),
+  )
+  expect(fetchMock).toHaveBeenCalledWith('/api/sessions/other', {
+    method: 'DELETE',
+    headers: { 'X-CSRF-TOKEN': 'test-token' },
+    body: undefined,
+  })
+  expect(
+    screen.getByRole('button', { name: 'Revoke current session' }),
+  ).toBeTruthy()
+})
+
+test('revoking the current session returns to sign in', async () => {
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(Response.json([currentSession, otherSession]))
+    .mockResolvedValueOnce(csrfResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+  render(<AccountPanel />)
+  fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
+  fireEvent.click(
+    await screen.findByRole('button', { name: 'Revoke current session' }),
+  )
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+  expect(screen.queryByText(email)).toBeNull()
+  expect(fetchMock).toHaveBeenCalledWith('/api/sessions/current', {
+    method: 'DELETE',
+    headers: { 'X-CSRF-TOKEN': 'test-token' },
+    body: undefined,
+  })
+})
+
+test('keeps the session list visible if revocation fails', async () => {
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(Response.json([currentSession, otherSession]))
+    .mockResolvedValueOnce(csrfResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+  render(<AccountPanel />)
+  fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke session' }))
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Could not revoke session. Refresh and try again.',
+  )
+  expect(screen.getByRole('button', { name: 'Revoke session' })).toBeTruthy()
+  expect(screen.getByText(email)).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledTimes(4)
 })
