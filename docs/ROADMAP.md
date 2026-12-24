@@ -18,9 +18,9 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Private deployment.** Exercise the browser flow in a private evaluation environment alongside milestone 2. Deploy a committed revision behind Nginx, check health through the proxy, register a disposable account, sign in, reload and sign out. Restart the app and confirm the account persists. Record the revision and rehearse rollback before expanding access. Keep public registration disabled pending abuse controls and email verification. AWS delivery stays in milestone 4.
 
-**Session management and password hashing implemented locally.** Signed-in users can list and revoke their own active sessions using opaque display handles. The server scopes both operations to the authenticated principal. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. New credentials use Argon2id, while existing bcrypt credentials remain usable without truncation; see [hashing and rollback compatibility](../README.md#password-hashing-and-rollback). Maven verification passed 17 tests against PostgreSQL, including a controlled in-flight request finishing after revocation without restoring its session and a check that session listing exposes no session credentials. Frontend verification passed nine tests and the production build. The separate production registration denial test passed. The six Chromium tests were attempted but could not start Chromium under the macOS execution sandbox.
+**Session management and password hashing.** [PR #32](https://github.com/jasonkwtan/loginguard/pull/32) merged owner-scoped session listing and revocation with opaque handles, and Argon2id hashing for new credentials. Cross-account and unknown handles return 404. Revoking the current session signs the user out. Existing bcrypt credentials remain usable. See [hashing and rollback compatibility](../README.md#password-hashing-and-rollback). [CI on the merge](https://github.com/jasonkwtan/loginguard/actions/runs/50334504814) passed backend and frontend verification, production registration denial, and Chromium browser checks.
 
-**Next task.** Re-run the Chromium checks outside the restricted execution sandbox and finish PR #32 on the current main baseline before implementing the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
+**Next task.** Implement the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
@@ -92,6 +92,23 @@ Runbook Search explores permission-aware search, Kafka, distributed systems and 
 2. **Compare retrieval and answers.** Start with full-text search. Compare vector and hybrid retrieval and RAG on the same cases. Measure citation accuracy, access isolation, latency and cost.
 3. **Test deployment boundaries.** Measure whether the query API and indexer benefit from independent deployments and scaling. Exercise rollout and recovery locally on Kubernetes. Helm and a short-lived EKS deployment are follow-ups.
 
+## Session security assessment
+
+The current session login design is suitable for private lab testing. It uses Spring Security password hashing, CSRF protection, session ID rotation, server-side PostgreSQL sessions, logout invalidation and default-deny routing. Sessions expire after 30 minutes of inactivity or eight hours in total. Cookies are HttpOnly and SameSite=Lax, with Secure enforced in the production profile. The HTTP tests cover these protections.
+
+Production readiness still requires work. The priorities below distinguish the first-release security path from later identity features.
+
+| Gap | Priority and placement |
+| --- | --- |
+| Owner-scoped session listing and revocation | Merged in PR #32 with passing HTTP authorization and Chromium checks in hosted CI. |
+| Login abuse protection | High. Complete local and Redis-backed rate limiting in milestone 2. |
+| Email verification and registration abuse controls | High before public registration. The production profile currently disables signup. |
+| Password recovery | Follow-up before offering self-service account recovery. |
+| MFA | Follow-up in the enterprise identity curriculum. |
+| Security monitoring and alerting | Add operational evidence and alerts before public deployment. |
+
+This assessment describes the implemented design. Re-run the integration and browser checks when changing the session flow.
+
 ## Authorization contract
 
 Authentication establishes who is calling. Authorization decides whether that caller may perform this action on this resource. Implement default-deny routing plus service-level policy and owner-scoped queries. Derive principal, roles and scopes from a verified server-side identity. For OIDC, explicitly map trusted claims into local permissions and deny unrecognized values. Keep client-side visibility and button states in sync with the server. [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
@@ -116,6 +133,14 @@ The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy l
 - **Frontend.** Use strict TypeScript and accessible forms. Separate input state from server state, clear private caches on logout, and provide a text equivalent for each diagram. Label illustrative steps and observed outcomes. A replay reads recorded, redacted events. Exclude raw tokens, credentials, cookies and session identifiers from the UI, logs and traces.
 - **Delivery.** Use Maven verification, frontend lint/type/build checks, real PostgreSQL/Redis integration tests where used, a controlled issuer and browser tests. Promote the tested image digests. Use encrypted, versioned Terraform state with locking, restricted access and a teardown runbook. Document the source and rotation of secrets, the owner of each recipe, how to report issues, and the supported upgrade window before publishing.
 - **Observability.** Track route-level request counts, denials, throttles, dependency failures and latency. Use low-cardinality metric labels and redact logs. Connect WAF, ALB and app observations during a drill. Capture assumptions, measurements and limitations under `docs/experiments/`.
+
+## Follow-up · Operational observability
+
+After the private deployment is reproducible and its hardening checks pass, make the service observable before adding incident automation. Package application and infrastructure materials from the same committed revision so observations can be attributed to a release. Use a disposable account through the deployed ingress for a synthetic sign-in and protected-account smoke check, including denial after logout. Start with one user-facing SLI (for example, successful synthetic sign-ins divided by attempted sign-ins); observe a baseline before choosing an SLO and alert threshold.
+
+Instrument the Spring Boot application with Micrometer and Prometheus, visualise the SLI and bounded route/dependency metrics in Grafana, and verify one useful alert against a controlled lab condition. Use structured redacted logs and correlate them with the relevant release. Add OpenTelemetry traces only where they help isolate a request across components. Keep credentials, session identifiers and personal data out of telemetry. Document the health endpoint's dependency coverage separately from runtime recovery and safe rollback checks.
+
+A later Runbook Search experiment may use scoped, read-only telemetry to evaluate incident recommendations against known lab observations. This is a follow-up learning slice, not an additional first-public-release gate or a reason to expand AWS scope.
 
 ## Scope decisions after the core release
 
