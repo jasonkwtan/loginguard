@@ -1,0 +1,31 @@
+name: Maven dependency submission
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/pom.xml'
+      - 'backend/.mvn/**'
+      - 'backend/mvnw'
+      - '.github/workflows/maven-dependency-submission.yml'
+
+permissions: {}
+
+jobs:
+  submit:
+    name: Submit resolved Maven dependencies
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: advanced-security/maven-dependency-submission-action@a64327a7329c9939cf675e458452febe1894a70c # v6.0.1
+        with:
+          directory: backend
