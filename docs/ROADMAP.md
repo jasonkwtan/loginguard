@@ -22,7 +22,11 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Session management and password hashing merged.** [PR #32](https://github.com/jasonkwtan/loginguard/pull/32) added owner-scoped session listing and revocation using opaque display handles. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. New credentials use Argon2id, and existing bcrypt credentials remain usable without truncation. [Merge CI](https://github.com/jasonkwtan/loginguard/actions/runs/50334504814) passed backend, frontend, production registration denial, and Chromium checks. See [hashing and rollback compatibility](../README.md#password-hashing-and-rollback).
 
-**Next task.** Implement the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
+**Login rate-limit policy.** The [token bucket](API-PROTECTION.md#single-process-login-policy) is the default. It starts with five attempts per submitted email and refills one every 12 seconds. Fixed window remains selectable. Policy and HTTP tests cover fractional refill, independent keys, bounded capacity, CSRF ordering, 429, Retry-After and successful sign-in after a token refills.
+
+**Shared login rate limit verified locally.** In the [two-instance exercise](API-PROTECTION.md#2-repeat-across-two-local-instances), independent memory stores admitted six attempts and a shared Redis store admitted three across the same two replicas with each policy. The test verified expiry, shared capacity, 503 on both login endpoints during an outage, continued health and session access, and successful sign-in after Redis restarted. Maven verification, production-profile checks, frontend verification and all six Chromium checks passed.
+
+**Next task.** Start milestone 3 by packaging the Sessions + Rate limiting preset as a runnable ZIP and verifying it from a clean extraction.
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 

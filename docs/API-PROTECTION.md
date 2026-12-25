@@ -14,13 +14,41 @@ Deliver the local limiter as part of the Sessions + Rate limiting starter. The a
 
 Pick one sensitive route, initially local session login. Record the action counted, key, configurable threshold, window, expiry, response and owner. Evaluate per-account and source-IP rules separately using synthetic users. Account keys can inconvenience a targeted user and IP keys can group unrelated users behind one office address. Keep cooldowns bounded. Protect identifiers in logs and bound the number of counters and their lifetime.
 
-Implement a fixed window first with an injected clock. Compare it on paper with a token bucket for the same burst near a window boundary. With small test limits, verify that two independent keys each receive their allowance, concurrent calls cannot over-admit within one window, and a rejected caller can try again after the advertised delay. Record the measured behavior and the policy a team is allowed to override. [HTTP 429 semantics](https://www.rfc-editor.org/rfc/rfc6585#section-4)
+With small test limits, verify that two independent keys each receive their allowance, concurrent calls cannot over-admit, and a rejected caller can try again after the advertised delay. For the default token bucket, verify that attempts become available one at a time as tokens refill. [HTTP 429 semantics](https://www.rfc-editor.org/rfc/rfc6585#section-4)
+
+### Single-process login policy
+
+| Setting | Default and behavior |
+| --- | --- |
+| Action | Each CSRF-valid `POST /api/login` that is admitted counts before credential verification, regardless of its eventual result. |
+| Key | The trimmed, case-sensitive submitted email used by Spring login. Unknown emails follow the same rule as existing accounts. Blank or oversized values share one key. |
+| Algorithm | `loginguard.login-rate-limit.algorithm` defaults to `token-bucket`. Set `LOGINGUARD_LOGIN_RATE_LIMIT_ALGORITHM=fixed-window` for an epoch-aligned reset. |
+| Allowance | `loginguard.login-rate-limit.attempts` defaults to 5 per key. This is the burst capacity for a token bucket or the quota for a fixed window. |
+| Period | `loginguard.login-rate-limit.window` defaults to 60 seconds. A token bucket refills its full capacity over that period, so the default restores one token every 12 seconds. A fixed window restores the full quota at each boundary. |
+| Capacity | `loginguard.login-rate-limit.max-keys` defaults to 10,000 tracked keys per process. A new key can take a slot once a tracked bucket is full again or the fixed window resets. Tracked keys keep their remaining allowances. |
+| Response | Empty HTTP 429 with `Retry-After` set to the earliest retry time in seconds, rounded up. Rejected attempts leave the allowance unchanged. |
+| Ownership | The deploying app team owns the algorithm, allowance, period and key capacity. In-memory state resets at restart. Application logging omits the key and credentials. |
+
+An account key groups attempts for a submitted email even when the source address changes. Other accounts behind the same proxy keep independent allowances. Repeated attempts can temporarily exhaust a targeted account's allowance. A source-IP key would also group attempts across different emails from that source, but a shared proxy or NAT would group unrelated users. A source-IP policy needs trusted client-address forwarding when deployed behind a proxy. This first implementation uses the account key. [OWASP login throttling](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling)
+
+With a five-attempt allowance, the fixed window can admit five attempts just before a boundary and five more just after it. The default token bucket admits the initial burst and refills gradually. A token bucket can admit more than five attempts in a rolling minute when it starts full. AWS API Gateway also uses token buckets to set a sustained rate and a burst allowance. [AWS API Gateway throttling](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html)
 
 ## 2. Repeat across two local instances
 
-Point the two instances at isolated process-local counters first and observe the difference from the single-instance result. Move the same policy to Redis with an atomic increment-and-expiry operation and rerun the identical fixture. Assert the aggregate number admitted across both replicas and the expiration of the test key. Trust forwarded client identity only from configured infrastructure. Document how the real client address is derived at each hop.
+Set `LOGINGUARD_LOGIN_RATE_LIMIT_STORE=redis` on every replica. Use the same Redis endpoint, database, algorithm, attempts, period and maximum key count. Set `LOGINGUARD_LOGIN_RATE_LIMIT_REDIS_KEY_SECRET` to the same randomly generated secret of at least 32 bytes on each replica. It derives the account fields stored in Redis. Configure the connection with `SPRING_DATA_REDIS_HOST` and `SPRING_DATA_REDIS_PORT`, or `SPRING_DATA_REDIS_URL` for an authenticated or TLS connection. Use a dedicated Redis database or instance for each deployment. Apply policy or secret changes together across replicas to keep a single allowance.
 
-For the login recipe, return a controlled 503 when its required counter store is unavailable. Preserve service for independently healthy routes according to their own policies. Restore Redis and verify recovery. Record the availability trade-off, timeouts and alert conditions. The default session recipe still stores sessions in PostgreSQL. [Redis counter and limiter patterns](https://redis.io/docs/latest/commands/incr/)
+Redis server time governs both policies. The token-bucket Lua script refills and charges the bucket atomically. A sorted set tracks when buckets are full again so a new email can reclaim the earliest available slot. Both Redis keys expire after idle time. In fixed-window mode, one hash expires at the next window boundary. The maximum key count is shared across replicas. The hash fields use a keyed digest of the normalized email. Use a Redis instance with a no-eviction policy so memory pressure does not silently reset the allowance.
+
+Login fails closed with HTTP 503 when Redis is unavailable. The Redis connection and command timeouts default to 500 ms each. The aggregate health check and existing sessions continue to use their independent dependencies, and sessions remain in PostgreSQL. During evaluation, monitor sustained login 503s and Redis connection errors or timeouts. A Redis restart that loses limiter state restores service with a fresh allowance.
+
+Run the two-instance experiment from the repository root with Docker running. The check creates disposable Redis and PostgreSQL containers on dynamically assigned loopback ports, starts two LoginGuard JVMs for each store, and removes the containers when finished.
+
+```bash
+mise exec -- ./backend/mvnw -f backend/pom.xml -DskipTests package
+mise exec -- python backend/checks/shared-login-limit.py backend/target/loginguard-0.0.1-SNAPSHOT.jar
+```
+
+The fixture sends eight attempts for one synthetic account with a burst of three and a refill period of 12 seconds. Pass `--algorithm fixed-window` after the jar path to check the alternate policy. Both runs check the shared allowance, capacity, expiry, recovery after `Retry-After`, and login behavior during a Redis restart.
 
 ## 3. Add AWS perimeter controls
 

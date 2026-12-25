@@ -1,12 +1,14 @@
 package com.loginguard.loginguard;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,6 +22,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -27,24 +30,29 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
 
+    private static final String LOGIN_PATH = "/api/login";
+    private static final String LOGIN_USERNAME_PARAMETER = "email";
+
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             Optional<SignupController> signup,
-            @Value("${loginguard.session.max-age}") Duration maxAge) {
+            @Value("${loginguard.session.max-age}") Duration maxAge,
+            LoginRateLimiter loginLimiter) {
         if (signup.isPresent()) {
             http.headers(headers -> headers.addHeaderWriter(new StaticHeadersWriter("Signup-Enabled", "true")));
         }
         var account = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/account");
         var sessions = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/api/sessions");
         var revoke = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/sessions/{handle}");
+        var loginRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN_PATH);
         var logoutRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/logout");
         return http.authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/csrf")
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/signup")
                         .anonymous()
-                        .requestMatchers(HttpMethod.POST, "/api/login")
+                        .requestMatchers(loginRequest)
                         .permitAll()
                         .requestMatchers(account)
                         .authenticated()
@@ -58,20 +66,55 @@ class SecurityConfiguration {
                                                 ? HttpStatus.UNAUTHORIZED
                                                 : HttpStatus.FORBIDDEN)
                                         .value())))
-                .formLogin(login -> login.loginPage("/api/login")
-                        .loginProcessingUrl("/api/login")
-                        .usernameParameter("email")
+                .formLogin(login -> login.loginPage(LOGIN_PATH)
+                        .loginProcessingUrl(LOGIN_PATH)
+                        .usernameParameter(LOGIN_USERNAME_PARAMETER)
                         .successHandler((request, response, authentication) ->
                                 response.setStatus(HttpStatus.NO_CONTENT.value()))
                         .failureHandler(
                                 (request, response, failure) -> response.setStatus(HttpStatus.UNAUTHORIZED.value())))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
                 .addFilterBefore(new AbsoluteSessionTimeoutFilter(maxAge), SecurityContextHolderFilter.class)
+                .addFilterBefore(
+                        new LoginRateLimitFilter(loginRequest, LOGIN_USERNAME_PARAMETER, loginLimiter),
+                        UsernamePasswordAuthenticationFilter.class)
                 .logout(logout -> logout.logoutRequestMatcher(logoutRequest)
                         .logoutSuccessHandler((request, response, authentication) ->
                                 response.setStatus(HttpStatus.NO_CONTENT.value())))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .build();
+    }
+
+    @Bean
+    Clock loginRateLimitClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    LoginRateLimiter loginRateLimiter(
+            Clock loginRateLimitClock,
+            StringRedisTemplate redis,
+            @Value("${loginguard.login-rate-limit.store}") String store,
+            @Value("${loginguard.login-rate-limit.algorithm}") String algorithm,
+            @Value("${loginguard.login-rate-limit.redis-key-secret:}") String redisKeySecret,
+            @Value("${loginguard.login-rate-limit.attempts}") int attempts,
+            @Value("${loginguard.login-rate-limit.window}") Duration window,
+            @Value("${loginguard.login-rate-limit.max-keys}") int maxKeys) {
+        var policy = switch (algorithm) {
+            case "fixed-window" -> LoginRateLimiter.Algorithm.FIXED_WINDOW;
+            case "token-bucket" -> LoginRateLimiter.Algorithm.TOKEN_BUCKET;
+            default ->
+                throw new IllegalArgumentException("Login rate-limit algorithm must be token-bucket or fixed-window");
+        };
+        return switch (store) {
+            case "memory" ->
+                switch (policy) {
+                    case FIXED_WINDOW -> new FixedWindowLoginLimiter(loginRateLimitClock, attempts, window, maxKeys);
+                    case TOKEN_BUCKET -> new TokenBucketLoginLimiter(loginRateLimitClock, attempts, window, maxKeys);
+                };
+            case "redis" -> new RedisLoginRateLimiter(redis, policy, redisKeySecret, attempts, window, maxKeys);
+            default -> throw new IllegalArgumentException("Login rate-limit store must be memory or redis");
+        };
     }
 
     @Bean
