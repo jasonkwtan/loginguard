@@ -18,6 +18,8 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Private deployment.** Exercise the browser flow in a private evaluation environment alongside milestone 2. Deploy a committed revision behind Nginx, check health through the proxy, register a disposable account, sign in, reload and sign out. Restart the app and confirm the account persists. Record the revision and rehearse rollback before expanding access. Keep public registration disabled pending abuse controls and email verification. AWS delivery stays in milestone 4.
 
+**Private evaluation follow-up.** Add [operational observability](#operational-observability) once the deployment is reproducible and its hardening checks pass.
+
 **Session management and password hashing merged.** [PR #32](https://github.com/jasonkwtan/loginguard/pull/32) added owner-scoped session listing and revocation using opaque display handles. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. New credentials use Argon2id, and existing bcrypt credentials remain usable without truncation. [Merge CI](https://github.com/jasonkwtan/loginguard/actions/runs/50334504814) passed backend, frontend, production registration denial, and Chromium checks. See [hashing and rollback compatibility](../README.md#password-hashing-and-rollback).
 
 **Next task.** Implement the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
@@ -125,6 +127,10 @@ Authentication establishes who is calling. Authorization decides whether that ca
 
 Use isolated owner and second-user identities for the first release. Add a separate audit-reader identity when building the audit view. Test at both the HTTP and service/repository boundaries. Record privileged changes and outcomes using safe references. Define retention and who may read the audit trail.
 
+## Session security follow-ups
+
+Complete single-process and Redis-backed login rate limiting in milestone 2. Keep public registration disabled until email verification and registration abuse controls are in place. Add a verified password recovery flow before offering self-service recovery. Cover MFA in the [enterprise identity phase](#authentication-and-identity-curriculum). Rerun the HTTP integration and browser checks when changing the session flow.
+
 ## Architecture and security decisions
 
 The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy local API calls and Flyway to manage schemas. CloudFront serves the catalog and S3 stores versioned starter artifacts. The generator runs on ECS Fargate and remains stateless. Generated apps build and run in isolation. Bind all local-only controls to the demo configuration.
@@ -134,6 +140,14 @@ The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy l
 - **Frontend.** Use strict TypeScript and accessible forms. Separate input state from server state, clear private caches on logout, and provide a text equivalent for each diagram. Label illustrative steps and observed outcomes. A replay reads recorded, redacted events. Exclude raw tokens, credentials, cookies and session identifiers from the UI, logs and traces.
 - **Delivery.** Use Maven verification, frontend lint/type/build checks, real PostgreSQL/Redis integration tests where used, a controlled issuer and browser tests. Promote the tested image digests. Use encrypted, versioned Terraform state with locking, restricted access and a teardown runbook. Document the source and rotation of secrets, the owner of each recipe, how to report issues, and the supported upgrade window before publishing.
 - **Observability.** Track route-level request counts, denials, throttles, dependency failures and latency. Use low-cardinality metric labels and redact logs. Connect WAF, ALB and app observations during a drill. Capture assumptions, measurements and limitations under `docs/experiments/`.
+
+## Operational observability
+
+In the private evaluation environment, record the committed application and infrastructure revisions for each deployment. Use a disposable account through Nginx to check sign-in, protected account access, and denial after logout. Start by measuring the fraction of synthetic sign-ins that succeed. Observe a baseline before setting a service-level objective and alert threshold. Document what health checks cover and verify runtime recovery and rollback separately.
+
+Use Micrometer and Prometheus for application metrics and Grafana to display the synthetic sign-in success rate alongside request and dependency metrics with bounded labels. Exercise one alert under a controlled lab failure. Correlate structured, redacted logs with the deployed revision. Add OpenTelemetry traces where a request crosses components and tracing helps isolate failures. Exclude credentials, session identifiers, and personal data from telemetry.
+
+Runbook Search can later use scoped, read-only telemetry to compare incident recommendations with known lab observations. Keep this experiment in the private evaluation scope.
 
 ## Scope decisions after the core release
 
