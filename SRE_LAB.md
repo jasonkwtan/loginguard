@@ -4,7 +4,7 @@
 
 DEV stays on macOS with the existing Git checkout and toolchain. EVAL is the persistent Multipass instance `eval-01`, running Ubuntu 26.04 LTS ARM64 with 4 vCPUs, 8 GiB RAM and a 60 GiB virtual disk. Multipass uses the private host network and hardware-accelerated virtualization on Apple Silicon. No host directory is mounted.
 
-Nginx serves the built React app and proxies `/api/` to Spring Boot. PostgreSQL 17 is reachable only on the Compose network. Its named volume `loginguard-sre_postgres_data` persists across restarts. Compose publishes port 8088 on the guest network. This is a private HTTP lab with a local demo account.
+Nginx runs as a non-root user, serves the built React app, and proxies `/api/` to Spring Boot. It refreshes the backend address through Docker DNS so it can reconnect after a backend container is replaced. PostgreSQL 17 is reachable only on the Compose network. Its named volume `loginguard-sre_postgres_data` persists across restarts. Compose publishes port 8088 on the guest network. This is a private HTTP lab with a local demo account.
 
 ## Provision
 
