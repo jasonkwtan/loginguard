@@ -1,6 +1,6 @@
 # LoginGuard roadmap
 
-LoginGuard is the primary build. It starts as a Spring Boot security lab and becomes a platform that generates runnable Spring Boot starter apps. The adoption test is whether another developer can run a versioned starter, verify it in their own CI, and upgrade it. Runbook Search is the follow-on project and a prospective adopter.
+LoginGuard starts as a Spring Boot security lab and becomes a platform that distributes security starters for existing Spring Boot and React applications. The adoption test is whether another developer can add a versioned starter to an existing app, verify it in their own CI, and upgrade it. Runbook Search is the follow-on project and a prospective adopter.
 
 Use this roadmap as the source of truth for scope, sequencing, decisions and the next handoff. The [README](../README.md) owns local setup and check commands. The [API protection exercise](API-PROTECTION.md) supplies the detailed local-to-AWS experiments.
 
@@ -18,11 +18,15 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Private deployment.** Exercise the browser flow in a private evaluation environment alongside milestone 2. Deploy a committed revision behind Nginx, check health through the proxy, register a disposable account, sign in, reload and sign out. Restart the app and confirm the account persists. Record the revision and rehearse rollback before expanding access. Keep public registration disabled pending abuse controls and email verification. AWS delivery stays in milestone 4.
 
-**Session management and password hashing implemented locally.** Signed-in users can list and revoke their own active sessions using opaque display handles. The server scopes both operations to the authenticated principal. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. New credentials use Argon2id, while existing bcrypt credentials remain usable without truncation; see [hashing and rollback compatibility](../README.md#password-hashing-and-rollback). Maven verification passed 17 tests against PostgreSQL, including a controlled in-flight request finishing after revocation without restoring its session and a check that session listing exposes no session credentials. Frontend verification passed nine tests and the production build. The separate production registration denial test passed. The six Chromium tests were attempted but could not start Chromium under the macOS execution sandbox.
+**Private evaluation follow-up.** Add [operational observability](#operational-observability) once the deployment is reproducible and its hardening checks pass.
 
-**Next task.** Re-run the Chromium checks outside the restricted execution sandbox and finish PR #32 on the current main baseline before implementing the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
+**Session management and password hashing merged.** [PR #32](https://github.com/jasonkwtan/loginguard/pull/32) added owner-scoped session listing and revocation using opaque display handles. Cross-account and unknown handles return the same 404. Revoking the current session signs the user out. New credentials use Argon2id, and existing bcrypt credentials remain usable without truncation. [Merge CI](https://github.com/jasonkwtan/loginguard/actions/runs/50334504814) passed backend, frontend, production registration denial, and Chromium checks. See [hashing and rollback compatibility](../README.md#password-hashing-and-rollback).
+
+**Next task.** Implement the single-process login rate limit. Verify its fixed-window policy, 429 response, Retry-After and recovery before moving to Redis. Follow the [API protection exercise](API-PROTECTION.md).
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
+
+**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [lab admin area](#lab-admin-area) is a separate follow-up.
 
 **Maintaining the handoff.** When resuming milestone work, compare this handoff with the working tree and recent checks. When work changes the milestone status, record the observed result, the check or decision that supports it, and the next unfinished step here. Keep setup commands in the README and link detailed decisions or experiments from the relevant milestone.
 
@@ -32,20 +36,34 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 | --- | --- | --- |
 | 1. Verify the foundation | Add GitHub Actions for Maven verification with isolated PostgreSQL and for React lint and the production build using the locked Java and Node versions. Build the health endpoint, deny-by-default security and Vite proxy as a small follow-up. | A successful workflow run from a clean checkout runs backend, frontend, browser and security verification and uploads CodeQL analyses for Java, JavaScript/TypeScript, and GitHub Actions. After the health slice, verify anonymous health access, denial of other requests and reachability from the React landing page. |
 | 2. Build the first golden path | Add basic self-service registration, session login, protected account access, CSRF-protected logout and owner-scoped session listing and revocation. Store sessions in PostgreSQL using Spring Session JDBC and Flyway. Start rate limiting in-process, then use Redis to share the allowance across two app instances. | Verify registration, duplicate handling, session rotation, expiry, anonymous access, logout, CSRF and selective revocation. Run the same rate-limit contract locally and across two replicas, including recovery. See the [API protection exercise](API-PROTECTION.md). |
-| 3. Ship a runnable ZIP | Compose **Sessions + Rate limiting** from templates at the same Git revision as the lab. CI pre-builds and tests every supported combination. Include editable source, setup instructions, example configuration, migrations, tests, Compose and CI configuration. Keep secrets out of the ZIP. Record the preset, source revision, artifact version and SHA-256 in a release manifest. | Extract the ZIP in a clean directory, build and start the app, and run its integration checks independently of the catalog. In a small standalone consumer, pin one release candidate, apply the documented upgrade to the next candidate, and rerun the consumer's own checks. |
+| 3. Ship a runnable ZIP | Compose **Sessions + Rate limiting** from templates at the same Git revision as the lab. Include reusable Spring code, an optional sign-in page, a small React integration example, and setup and upgrade instructions. Include editable source, example configuration, migrations, tests, Compose and CI configuration. Keep secrets out of the ZIP. Record the preset, source revision, artifact version and SHA-256 in a release manifest. | Build and verify the extracted ZIP independently of the catalog. Add it to an existing Spring Boot and React consumer and verify the [sign-in and return flow](#starter-integration) in that app's CI. Upgrade the consumer from one pinned release candidate to the next, rehearse rollback, and rerun its checks. |
 | 4. Deploy to AWS | Publish the exact ZIP bytes that passed CI and the release manifest to S3. Serve the catalog through CloudFront and run the Spring Boot generator on ECS Fargate in one region. The generator uses the pinned base ZIP for validated customization such as project name. | Download a published ZIP, verify its checksum against the tested artifact, and run it. Verify customization and invalid-input handling. Promote the catalog only after checking that referenced artifacts are present and match the manifest. In staging, roll the catalog back to the previous tested version and verify that its ZIP is served while versioned artifacts remain intact. Pass the [download performance and abuse protection checks](#non-functional-requirements) before public release. |
 
 The platform maintains templates, supported combinations and overrides, tested dependency versions, migrations, verification tests, upgrade notes and security fixes. Each app team owns its identities, secrets, provider registrations, business permissions, deployment and choice of limits. Use local Keycloak for the JWT and SSO exercises. The [API protection exercise](API-PROTECTION.md) covers the AWS perimeter checks and Shield Standard readiness.
 
 ## First public release
 
-Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the read-only audit view, and Runbook Search adoption. The additional identity exercises are not first-release gates. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
+Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Prove integration in an existing consumer before release. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the [lab admin area](#lab-admin-area), the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
+
+## Starter integration
+
+The adopting team keeps its React routes, navigation, and branding. Add the starter to its Spring Boot app and configure the protected routes and sign-in destination. Teams can serve the optional sign-in page at `/auth/sign-in` on their app's origin or connect their own form to the same Spring authentication endpoints. Include a React example that shows how to link to sign-in and handle session expiry. The runnable example can use a protected placeholder for its post-login screen.
+
+1. A user clicks the adopting app's **Sign in** button or opens a protected React route while signed out. The app navigates to sign-in with the intended destination. Protected API calls return `401` when the session is missing or expired, and React handles the browser navigation.
+2. Spring authenticates the user and establishes the browser session. After sign-in, return to the validated same-origin path with its query string, or to the app-configured default when there is no valid destination. Spring enforces permissions on the destination and its API calls. [Spring Security request caching](https://docs.spring.io/spring-security/reference/7.1/servlet/architecture.html) · [OWASP redirect guidance](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
+3. In an existing consumer, verify that the app's sign-in button uses the configured destination, a direct visit to a protected deep link returns to that exact path and query after sign-in, and an external return destination falls back to the configured default. Verify that the protected data remains inaccessible before sign-in and after logout.
+
+## Lab admin area
+
+Give the LoginGuard lab a minimal sign-in screen and a protected placeholder with **Sign out**. Move the project overview and operational details to the repository documentation. The lab owns the admin area, with a separate sign-in entry and the same Spring authentication system. Reserve the user directory and session administration screens for admins. Keep these screens and their APIs out of the distributed starter.
+
+Admins can find users, view a selected user's active sessions, revoke a specific session, and delete accounts explicitly marked as dummy data. Enforce the admin role and dummy-account restriction on the server. Keep privileged writes CSRF-protected, invalidate a deleted dummy account's sessions, and audit the acting admin, target, and outcome. Verify access with anonymous, regular-user, and admin identities. Check that selective revocation ends only the selected session, and that deleting a dummy account ends all its sessions and prevents sign-in with its old credentials.
 
 ## Golden paths
 
 | Golden path | What its tests prove |
 | --- | --- |
-| Sessions + Rate limiting | Login rotates the session identifier. After selective revocation, only the revoked browser loses access on its next protected request. Two instances enforce one allowance and a throttled request receives 429 with Retry-After. |
+| Sessions + Rate limiting | An existing Spring Boot and React app returns users to their protected page after sign-in. Login rotates the session identifier. After selective revocation, only the revoked browser loses access on its next protected request. Two instances enforce one allowance and a throttled request receives 429 with Retry-After. |
 | JWT-protected API | A token with the expected signature, issuer, audience and scope works. Invalid credentials receive 401. Authenticated callers lacking permission receive 403. A browser cookie alone cannot authorize the API. |
 | Company SSO | Two OIDC clients can use one provider login. The authorization-code flow uses PKCE S256 and separate client registrations and cookies. Logging out of one app has the documented effect on both apps and the provider session. |
 
@@ -101,11 +119,17 @@ Authentication establishes who is calling. Authorization decides whether that ca
 | Anonymous caller reads a private account | 401. Browser navigation may separately initiate sign-in. |
 | Owner lists their sessions or revokes one with a valid CSRF token | List only their own entries. After revocation the next protected request with that session gets 401. Use opaque display handles. |
 | Another signed-in user requests or revokes that session | Return the same 404 as an unknown handle. Verify the owner's session still works. |
+| Anonymous caller or regular user calls a lab admin API (follow-up) | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
+| Lab admin lists a user's sessions, revokes one, or deletes a dummy account (follow-up) | Scope the action to the selected user. Require a valid CSRF token for writes. Only explicitly marked dummy accounts can be deleted. |
 | Ordinary user reads the restricted audit view (follow-up) | 403. An explicitly authorized audit reader can read redacted entries. This role grants no cross-account revocation. |
 | API client has a valid token with read scope (JWT follow-up) | Read succeeds. A write requiring a different scope gets 403. Ownership rules still apply to user-owned records. |
 | A role is removed (role-based access follow-up) | Document and test when the change takes effect for stored sessions and already-issued tokens. Record the maximum stale-permission interval for the chosen configuration. |
 
 Use isolated owner and second-user identities for the first release. Add a separate audit-reader identity when building the audit view. Test at both the HTTP and service/repository boundaries. Record privileged changes and outcomes using safe references. Define retention and who may read the audit trail.
+
+## Session security follow-ups
+
+Complete single-process and Redis-backed login rate limiting in milestone 2. Keep public registration disabled until email verification and registration abuse controls are in place. Add a verified password recovery flow before offering self-service recovery. Cover MFA in the [enterprise identity phase](#authentication-and-identity-curriculum). Rerun the HTTP integration and browser checks when changing the session flow.
 
 ## Architecture and security decisions
 
@@ -116,6 +140,14 @@ The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy l
 - **Frontend.** Use strict TypeScript and accessible forms. Separate input state from server state, clear private caches on logout, and provide a text equivalent for each diagram. Label illustrative steps and observed outcomes. A replay reads recorded, redacted events. Exclude raw tokens, credentials, cookies and session identifiers from the UI, logs and traces.
 - **Delivery.** Use Maven verification, frontend lint/type/build checks, real PostgreSQL/Redis integration tests where used, a controlled issuer and browser tests. Promote the tested image digests. Use encrypted, versioned Terraform state with locking, restricted access and a teardown runbook. Document the source and rotation of secrets, the owner of each recipe, how to report issues, and the supported upgrade window before publishing.
 - **Observability.** Track route-level request counts, denials, throttles, dependency failures and latency. Use low-cardinality metric labels and redact logs. Connect WAF, ALB and app observations during a drill. Capture assumptions, measurements and limitations under `docs/experiments/`.
+
+## Operational observability
+
+In the private evaluation environment, record the committed application and infrastructure revisions for each deployment. Use a disposable account through Nginx to check sign-in, protected account access, and denial after logout. Start by measuring the fraction of synthetic sign-ins that succeed. Observe a baseline before setting a service-level objective and alert threshold. Document what health checks cover and verify runtime recovery and rollback separately.
+
+Use Micrometer and Prometheus for application metrics and Grafana to display the synthetic sign-in success rate alongside request and dependency metrics with bounded labels. Exercise one alert under a controlled lab failure. Correlate structured, redacted logs with the deployed revision. Add OpenTelemetry traces where a request crosses components and tracing helps isolate failures. Exclude credentials, session identifiers, and personal data from telemetry.
+
+Runbook Search can later use scoped, read-only telemetry to compare incident recommendations with known lab observations. Keep this experiment in the private evaluation scope.
 
 ## Scope decisions after the core release
 
