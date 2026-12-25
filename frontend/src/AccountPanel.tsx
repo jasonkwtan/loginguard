@@ -288,54 +288,58 @@ export default function AccountPanel() {
               required
             />
           </label>
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              key={signup ? 'new' : 'current'}
-              autoComplete={signup ? 'new-password' : 'current-password'}
-              aria-describedby={signup ? 'password-help' : undefined}
-              required
-            />
-          </label>
-          {signup && (
-            <>
+          <div className="password-field">
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                key={signup ? 'new' : 'current'}
+                autoComplete={signup ? 'new-password' : 'current-password'}
+                aria-describedby={signup ? 'password-help' : undefined}
+                required
+              />
+            </label>
+            {signup && (
               <small id="password-help">Use 12 to 128 characters.</small>
-              <label>
-                Confirm password
-                <input
-                  type="password"
-                  name="confirmation"
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-            </>
+            )}
+          </div>
+          {signup && (
+            <label>
+              Confirm password
+              <input
+                type="password"
+                name="confirmation"
+                autoComplete="new-password"
+                required
+              />
+            </label>
           )}
-          <button disabled={busy}>
-            {signup
-              ? busy
-                ? 'Creating account…'
-                : 'Create account'
-              : busy
-                ? 'Signing in…'
-                : 'Sign in'}
-          </button>
-          {account.signupEnabled && (
-            <button
-              className="switch"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setError('')
-                setNotice('')
-                setSignup(!signup)
-              }}
-            >
-              {signup ? 'Back to sign in' : 'Sign up'}
+          <div className="account-actions">
+            <button type="submit" disabled={busy}>
+              {signup
+                ? busy
+                  ? 'Creating account…'
+                  : 'Create account'
+                : busy
+                  ? 'Signing in…'
+                  : 'Sign in'}
             </button>
-          )}
+            {account.signupEnabled && (
+              <button
+                className="switch"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setError('')
+                  setNotice('')
+                  setSignup(!signup)
+                }}
+              >
+                {signup ? 'Back to sign in' : 'Sign up'}
+              </button>
+            )}
+          </div>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
