@@ -28,6 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>25</java.version>
+		<tomcat.version>11.0.30</tomcat.version>
 		<pmd.version>7.30.0</pmd.version>
 	</properties>
 	<dependencies>
