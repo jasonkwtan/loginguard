@@ -76,7 +76,15 @@ function isSession(value: unknown): value is Session {
   )
 }
 
-function SessionManager({ onSessionEnded }: { onSessionEnded: () => void }) {
+function SessionManager({
+  onSessionEnded,
+  onSignOut,
+  signingOut,
+}: {
+  onSessionEnded: () => void
+  onSignOut: () => void
+  signingOut: boolean
+}) {
   const [sessions, setSessions] = useState<Session[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -127,19 +135,48 @@ function SessionManager({ onSessionEnded }: { onSessionEnded: () => void }) {
 
   return (
     <div>
-      <button type="button" disabled={busy} onClick={() => void loadSessions()}>
-        {sessions ? 'Refresh sessions' : 'View sessions'}
-      </button>
+      <div className="account-actions">
+        <button
+          type="button"
+          disabled={busy || signingOut}
+          onClick={() => void loadSessions()}
+        >
+          {sessions ? 'Refresh sessions' : 'View sessions'}
+        </button>
+        <button
+          className="secondary-button"
+          type="button"
+          disabled={busy || signingOut}
+          onClick={onSignOut}
+        >
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
+      </div>
       {sessions && (
-        <ul aria-label="Active sessions">
+        <ul className="session-list" aria-label="Active sessions">
           {sessions.map((session) => (
             <li key={session.handle}>
-              {session.current ? 'Current session' : 'Other session'} · Created{' '}
-              {new Date(session.createdAt).toLocaleString()} · Last accessed{' '}
-              {new Date(session.lastAccessedAt).toLocaleString()}{' '}
+              <strong>
+                {session.current ? 'Current session' : 'Other session'}
+              </strong>
+              <div className="session-times">
+                <div>
+                  Created{' '}
+                  <time dateTime={session.createdAt}>
+                    {new Date(session.createdAt).toLocaleString()}
+                  </time>
+                </div>
+                <div>
+                  Last accessed{' '}
+                  <time dateTime={session.lastAccessedAt}>
+                    {new Date(session.lastAccessedAt).toLocaleString()}
+                  </time>
+                </div>
+              </div>
               <button
+                className="secondary-button"
                 type="button"
-                disabled={busy}
+                disabled={busy || signingOut}
                 onClick={() => void revoke(session)}
               >
                 {session.current ? 'Revoke current session' : 'Revoke session'}
@@ -268,11 +305,12 @@ export default function AccountPanel() {
       )}
       {account.status === 'signed-in' && (
         <>
-          <p>{account.email}</p>
-          <button disabled={busy} onClick={() => void signOut()}>
-            {busy ? 'Signing out…' : 'Sign out'}
-          </button>
-          <SessionManager onSessionEnded={() => void refreshAccount()} />
+          <p className="account-email">{account.email}</p>
+          <SessionManager
+            onSessionEnded={() => void refreshAccount()}
+            onSignOut={() => void signOut()}
+            signingOut={busy}
+          />
         </>
       )}
       {account.status === 'signed-out' && (
@@ -327,7 +365,7 @@ export default function AccountPanel() {
             </button>
             {account.signupEnabled && (
               <button
-                className="switch"
+                className="secondary-button"
                 type="button"
                 disabled={busy}
                 onClick={() => {
