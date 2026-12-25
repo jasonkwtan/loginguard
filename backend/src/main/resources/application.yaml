@@ -17,6 +17,10 @@ spring:
     timeout: 30m
     jdbc:
       initialize-schema: never
+  data:
+    redis:
+      connect-timeout: 500ms
+      timeout: 500ms
 server:
   servlet:
     session:
@@ -24,6 +28,9 @@ server:
         http-only: true
         same-site: lax
 management:
+  health:
+    redis:
+      enabled: false
   endpoints:
     web:
       base-path: /api
@@ -36,5 +43,10 @@ management:
       probes:
         enabled: false
 loginguard:
+  login-rate-limit:
+    store: memory
+    attempts: 5
+    window: 60s
+    max-keys: 10000
   session:
     max-age: 8h

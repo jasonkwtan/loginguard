@@ -16,11 +16,38 @@ Pick one sensitive route, initially local session login. Record the action count
 
 Implement a fixed window first with an injected clock. Compare it on paper with a token bucket for the same burst near a window boundary. With small test limits, verify that two independent keys each receive their allowance, concurrent calls cannot over-admit within one window, and a rejected caller can try again after the advertised delay. Record the measured behavior and the policy a team is allowed to override. [HTTP 429 semantics](https://www.rfc-editor.org/rfc/rfc6585#section-4)
 
+### Single-process login policy
+
+| Setting | Default and behavior |
+| --- | --- |
+| Action | Each CSRF-valid `POST /api/login` that is admitted counts before credential verification, regardless of its eventual result. |
+| Key | The trimmed, case-sensitive submitted email used by Spring login. Unknown emails follow the same rule as existing accounts. Blank or oversized values share one key. |
+| Allowance | `loginguard.login-rate-limit.attempts` defaults to 5 per key. |
+| Window | `loginguard.login-rate-limit.window` defaults to 60 seconds, with windows aligned to the Unix epoch. At rollover, the next login attempt discards the previous window's counters. Blocked attempts leave the reset time unchanged. |
+| Capacity | `loginguard.login-rate-limit.max-keys` defaults to 10,000 keys per process. Once full, new keys receive 429 until rollover, while tracked keys keep their remaining allowances. |
+| Response | Empty HTTP 429 with `Retry-After` set to the remaining window, rounded up to a whole second. The sign-in form displays the wait. |
+| Ownership | The deploying app team owns the allowance, window and key capacity. Counters live in process memory and reset at restart. Application logging omits the key and credentials. |
+
+An account key groups attempts for a submitted email even when the source address changes. Other accounts behind the same proxy keep independent allowances. Repeated attempts can temporarily exhaust a targeted account's allowance. A source-IP key would also group attempts across different emails from that source, but a shared proxy or NAT would group unrelated users. A source-IP policy needs trusted client-address forwarding when deployed behind a proxy. This first implementation uses the account key. [OWASP login throttling](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling)
+
+With a five-attempt allowance, the fixed window can admit five attempts just before a boundary and five more just after it. A token bucket with five tokens and a refill rate of one token per 12 seconds would admit the first five and refill gradually across the boundary. The fixed window provides a common reset time for calculating `Retry-After`.
+
 ## 2. Repeat across two local instances
 
-Point the two instances at isolated process-local counters first and observe the difference from the single-instance result. Move the same policy to Redis with an atomic increment-and-expiry operation and rerun the identical fixture. Assert the aggregate number admitted across both replicas and the expiration of the test key. Trust forwarded client identity only from configured infrastructure. Document how the real client address is derived at each hop.
+Set `LOGINGUARD_LOGIN_RATE_LIMIT_STORE=redis` on every replica. Use the same Redis endpoint, database, attempts, window and maximum key count. Set `LOGINGUARD_LOGIN_RATE_LIMIT_REDIS_KEY_SECRET` to the same randomly generated secret of at least 32 bytes on each replica. It derives the account fields stored in Redis. Configure the connection with `SPRING_DATA_REDIS_HOST` and `SPRING_DATA_REDIS_PORT`, or `SPRING_DATA_REDIS_URL` for an authenticated or TLS connection. Use a dedicated Redis database or instance for each deployment. Apply policy or secret changes together across replicas to keep a single allowance.
 
-For the login recipe, return a controlled 503 when its required counter store is unavailable. Preserve service for independently healthy routes according to their own policies. Restore Redis and verify recovery. Record the availability trade-off, timeouts and alert conditions. The default session recipe still stores sessions in PostgreSQL. [Redis counter and limiter patterns](https://redis.io/docs/latest/commands/incr/)
+Redis server time determines the fixed-window boundary. One Lua script checks the account, updates its count, and sets the expiration at that boundary when it creates the window hash. The maximum key count is shared across replicas. The hash fields use a keyed digest of the normalized email. Use a Redis instance with a no-eviction policy so memory pressure does not silently reset the allowance. [Redis counter and limiter patterns](https://redis.io/docs/latest/commands/incr/)
+
+Login fails closed with HTTP 503 when Redis is unavailable. The Redis connection and command timeouts default to 500 ms each. The aggregate health check and existing sessions continue to use their independent dependencies, and sessions remain in PostgreSQL. During evaluation, monitor sustained login 503s and Redis connection errors or timeouts. A Redis restart that loses the window key restores service with a fresh allowance.
+
+Run the two-instance experiment from the repository root with Docker running. The check creates disposable Redis and PostgreSQL containers on dynamically assigned loopback ports, starts two LoginGuard JVMs for each store, and removes the containers when finished.
+
+```bash
+mise exec -- ./backend/mvnw -f backend/pom.xml -DskipTests package
+mise exec -- python backend/checks/shared-login-limit.py backend/target/loginguard-0.0.1-SNAPSHOT.jar
+```
+
+The fixture sends eight attempts for one synthetic account with an allowance of three per 12-second window. The local run admitted six with independent memory stores and three with shared Redis 8.12.2. Both modes allowed sign-in after the advertised wait. Redis enforced the shared capacity and expired the window key. Stopping Redis returned HTTP 503 on both login endpoints while health checks and an existing session still worked. Sign-in recovered after Redis restarted.
 
 ## 3. Add AWS perimeter controls
 

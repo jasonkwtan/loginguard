@@ -1,6 +1,7 @@
 package com.loginguard.loginguard;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -11,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -34,6 +36,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -67,8 +70,13 @@ class SessionLoginTests {
     @Autowired
     private AccountRequestGate requestGate;
 
+    @MockitoBean
+    private Clock loginRateLimitClock;
+
     @BeforeEach
     void createUser() {
+        when(loginRateLimitClock.millis())
+                .thenReturn(Instant.parse("2026-12-25T00:00:58.500Z").toEpochMilli());
         jdbc.update(
                 "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
                 UUID.randomUUID(),
@@ -83,6 +91,45 @@ class SessionLoginTests {
         }
         jdbc.update("DELETE FROM spring_session WHERE principal_name = ?", email);
         jdbc.update("DELETE FROM users WHERE email = ?", email);
+    }
+
+    @Test
+    void throttledLoginRecoversAfterTheAdvertisedDelay() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var csrf = send(client, request("/api/csrf").GET());
+            var cookie = sessionCookie(csrf);
+            var token = csrfToken(csrf);
+            assertThat(send(client, login(cookie, email, PASSWORD)).statusCode())
+                    .isEqualTo(403);
+
+            for (int attempt = 0; attempt < 5; attempt++) {
+                assertThat(send(client, login(cookie, email, "incorrect").header("X-CSRF-TOKEN", token))
+                                .statusCode())
+                        .isEqualTo(401);
+            }
+
+            var throttled =
+                    send(client, login(cookie, " " + email + " ", PASSWORD).header("X-CSRF-TOKEN", token));
+            assertThat(throttled.statusCode()).isEqualTo(429);
+            assertThat(throttled.headers().firstValue("Retry-After")).contains("2");
+            assertThat(send(
+                                    client,
+                                    request("/api/account")
+                                            .header("Cookie", cookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(401);
+
+            assertThat(send(client, login(cookie, "other-" + email, PASSWORD).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(401);
+
+            when(loginRateLimitClock.millis())
+                    .thenReturn(Instant.parse("2026-12-25T00:01:00.500Z").toEpochMilli());
+            assertThat(send(client, login(cookie, email, PASSWORD).header("X-CSRF-TOKEN", token))
+                            .statusCode())
+                    .isEqualTo(204);
+        }
     }
 
     @Test

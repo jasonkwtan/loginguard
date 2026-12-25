@@ -75,6 +75,21 @@ test('shows a generic error when credentials are rejected', async () => {
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy()
 })
 
+test('tells the user when to retry a throttled sign-in', async () => {
+  fetchMock
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(csrfResponse())
+    .mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'Retry-After': '2' } }),
+    )
+  render(<AccountPanel />)
+
+  await submitSignIn()
+  expect((await screen.findByRole('alert')).textContent).toBe(
+    'Too many sign-in attempts. Try again in 2 seconds.',
+  )
+})
+
 test('shows the account after sign-in and clears it after sign-out', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
