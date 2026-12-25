@@ -45,6 +45,7 @@ management:
 loginguard:
   login-rate-limit:
     store: memory
+    algorithm: token-bucket
     attempts: 5
     window: 60s
     max-keys: 10000

@@ -95,13 +95,24 @@ class SecurityConfiguration {
             Clock loginRateLimitClock,
             StringRedisTemplate redis,
             @Value("${loginguard.login-rate-limit.store}") String store,
+            @Value("${loginguard.login-rate-limit.algorithm}") String algorithm,
             @Value("${loginguard.login-rate-limit.redis-key-secret:}") String redisKeySecret,
             @Value("${loginguard.login-rate-limit.attempts}") int attempts,
             @Value("${loginguard.login-rate-limit.window}") Duration window,
             @Value("${loginguard.login-rate-limit.max-keys}") int maxKeys) {
+        var policy = switch (algorithm) {
+            case "fixed-window" -> LoginRateLimiter.Algorithm.FIXED_WINDOW;
+            case "token-bucket" -> LoginRateLimiter.Algorithm.TOKEN_BUCKET;
+            default ->
+                throw new IllegalArgumentException("Login rate-limit algorithm must be token-bucket or fixed-window");
+        };
         return switch (store) {
-            case "memory" -> new FixedWindowLoginLimiter(loginRateLimitClock, attempts, window, maxKeys);
-            case "redis" -> new RedisLoginRateLimiter(redis, redisKeySecret, attempts, window, maxKeys);
+            case "memory" ->
+                switch (policy) {
+                    case FIXED_WINDOW -> new FixedWindowLoginLimiter(loginRateLimitClock, attempts, window, maxKeys);
+                    case TOKEN_BUCKET -> new TokenBucketLoginLimiter(loginRateLimitClock, attempts, window, maxKeys);
+                };
+            case "redis" -> new RedisLoginRateLimiter(redis, policy, redisKeySecret, attempts, window, maxKeys);
             default -> throw new IllegalArgumentException("Login rate-limit store must be memory or redis");
         };
     }

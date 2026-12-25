@@ -1,5 +1,6 @@
-"""Run the fixed-window login contract against two LoginGuard JVMs and disposable stores."""
+"""Run the login rate-limit contract against two LoginGuard JVMs and disposable stores."""
 
+import argparse
 import concurrent.futures
 import contextlib
 import http.cookiejar
@@ -10,7 +11,6 @@ import re
 import secrets
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 import urllib.error
@@ -19,7 +19,11 @@ import urllib.request
 
 WINDOW = 12
 ATTEMPTS = 3
-REDIS_KEY = "loginguard:login:fixed-window"
+MAX_KEYS = 2
+FIXED_KEY = "loginguard:login:fixed-window"
+BUCKET_PREFIX = f"loginguard:login:{{token-bucket:{ATTEMPTS}:{WINDOW * 1000}:{MAX_KEYS}}}"
+BUCKET_KEY = BUCKET_PREFIX + ":state"
+BUCKET_EXPIRY = BUCKET_PREFIX + ":expiry"
 EMAIL = "rate-limit-check@example.test"
 
 
@@ -100,7 +104,7 @@ class Browser:
         return lambda: self.request("/api/login", body, headers)
 
 
-def assert_limit(mode, bases, redis):
+def assert_limit(algorithm, mode, bases, redis):
     clients = [Browser(bases[index % 2]) for index in range(8)]
     logins = [client.prepare_login(EMAIL, "wrong password") for client in clients]
 
@@ -110,11 +114,13 @@ def assert_limit(mode, bases, redis):
         seconds, micros = map(int, redis("TIME").splitlines())
         return (seconds + micros / 1_000_000) % WINDOW
 
-    wait_until(lambda: seconds_into_window() < 4, WINDOW + 2)
+    fixed = algorithm == "fixed-window"
+    if fixed:
+        wait_until(lambda: seconds_into_window() < 4, WINDOW + 2)
     # Submit once on each replica before racing the remaining HTTP requests.
     first = [logins[0](), logins[1]()]
     assert [response[0] for response in first] == [401, 401], first
-    expiry = redis("PEXPIRETIME", REDIS_KEY) if mode == "redis" else None
+    expiry = redis("PEXPIRETIME", FIXED_KEY) if fixed and mode == "redis" else None
     with concurrent.futures.ThreadPoolExecutor() as pool:
         results = first + list(pool.map(lambda login: login(), logins[2:]))
 
@@ -125,26 +131,35 @@ def assert_limit(mode, bases, redis):
         for group in (statuses[::2], statuses[1::2]):
             assert sorted(group) == [401, 401, 401, 429], group
     delays = [int(headers["Retry-After"]) for status, headers, _ in results if status == 429]
-    assert all(0 < delay <= WINDOW for delay in delays), delays
+    max_delay = WINDOW if fixed else WINDOW // ATTEMPTS
+    assert all(0 < delay <= max_delay for delay in delays), delays
     print(f"{mode}: {statuses.count(401)} admitted, {statuses.count(429)} throttled", flush=True)
 
     retry_at = time.monotonic() + max(delays)
     if mode == "redis":
         second = Browser(bases[1]).prepare_login("another@example.test", "wrong password")()
-        third = Browser(bases[0]).prepare_login("at-capacity@example.test", "wrong password")()
+        third_login = Browser(bases[0]).prepare_login("at-capacity@example.test", "wrong password")
+        third = third_login()
         assert second[0] == 401 and third[0] == 429, (second[0], third[0])
-        assert redis("HLEN", REDIS_KEY) == "2"
-        assert int(expiry) > 0 and redis("PEXPIRETIME", REDIS_KEY) == expiry
-        assert 0 < int(redis("PTTL", REDIS_KEY)) <= WINDOW * 1000
-        wait_until(lambda: redis("EXISTS", REDIS_KEY) == "0", WINDOW + 2)
-        print("redis: independent email, shared key capacity and expiry confirmed", flush=True)
+        key = FIXED_KEY if fixed else BUCKET_KEY
+        assert redis("HLEN", key) == "2"
+        assert 0 < int(redis("PTTL", key)) <= WINDOW * 1000
+        if fixed:
+            assert int(expiry) > 0 and redis("PEXPIRETIME", key) == expiry
+            wait_until(lambda: redis("EXISTS", key) == "0", WINDOW + 2)
+        else:
+            assert redis("ZCARD", BUCKET_EXPIRY) == "2"
+            time.sleep(int(third[1]["Retry-After"]))
+            assert redis("EXISTS", key) == "1"
+            assert third_login()[0] == 401
+        print("redis: independent email and shared key capacity confirmed", flush=True)
 
     # Respect the advertised delay for the same email even if the key expired sooner.
     time.sleep(max(0, retry_at - time.monotonic()))
     return clients[0]
 
 
-def main(jar):
+def main(jar, algorithm):
     password = secrets.token_urlsafe(32)
     env = {
         **os.environ,
@@ -154,9 +169,10 @@ def main(jar):
         "SPRING_PROFILES_ACTIVE": "local-demo",
         "LOGINGUARD_DEMO_EMAIL": EMAIL,
         "LOGINGUARD_DEMO_PASSWORD": password,
+        "LOGINGUARD_LOGIN_RATE_LIMIT_ALGORITHM": algorithm,
         "LOGINGUARD_LOGIN_RATE_LIMIT_ATTEMPTS": str(ATTEMPTS),
         "LOGINGUARD_LOGIN_RATE_LIMIT_WINDOW": f"{WINDOW}s",
-        "LOGINGUARD_LOGIN_RATE_LIMIT_MAX_KEYS": "2",
+        "LOGINGUARD_LOGIN_RATE_LIMIT_MAX_KEYS": str(MAX_KEYS),
         "LOGINGUARD_LOGIN_RATE_LIMIT_REDIS_KEY_SECRET": secrets.token_urlsafe(32),
         "SPRING_DATA_REDIS_HOST": "127.0.0.1",
         "SPRING_DATA_REDIS_DATABASE": "0",
@@ -187,9 +203,12 @@ def main(jar):
         for mode in ("memory", "redis"):
             with contextlib.ExitStack() as apps:
                 bases = [start_app(apps, jar, Path(directory), mode, replica, env) for replica in (1, 2)]
-                browser = assert_limit(mode, bases, redis)
+                browser = assert_limit(algorithm, mode, bases, redis)
                 assert browser.prepare_login(EMAIL, password)()[0] == 204
                 if mode == "redis":
+                    keys = (FIXED_KEY,) if algorithm == "fixed-window" else (BUCKET_KEY, BUCKET_EXPIRY)
+                    wait_until(lambda: redis("EXISTS", *keys) == "0", WINDOW + 2)
+                    print("redis: state expired after idle time", flush=True)
                     command("docker", "stop", "-t", "1", redis_id)
                     for base in bases:
                         fresh = Browser(base)
@@ -203,4 +222,8 @@ def main(jar):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jar", type=Path)
+    parser.add_argument("--algorithm", choices=("token-bucket", "fixed-window"), default="token-bucket")
+    args = parser.parse_args()
+    main(args.jar.resolve(strict=True), args.algorithm)

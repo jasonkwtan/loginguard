@@ -111,7 +111,7 @@ class SessionLoginTests {
             var throttled =
                     send(client, login(cookie, " " + email + " ", PASSWORD).header("X-CSRF-TOKEN", token));
             assertThat(throttled.statusCode()).isEqualTo(429);
-            assertThat(throttled.headers().firstValue("Retry-After")).contains("2");
+            assertThat(throttled.headers().firstValue("Retry-After")).contains("12");
             assertThat(send(
                                     client,
                                     request("/api/account")
@@ -126,6 +126,13 @@ class SessionLoginTests {
 
             when(loginRateLimitClock.millis())
                     .thenReturn(Instant.parse("2026-12-25T00:01:00.500Z").toEpochMilli());
+            var afterMinuteBoundary =
+                    send(client, login(cookie, email, PASSWORD).header("X-CSRF-TOKEN", token));
+            assertThat(afterMinuteBoundary.statusCode()).isEqualTo(429);
+            assertThat(afterMinuteBoundary.headers().firstValue("Retry-After")).contains("10");
+
+            when(loginRateLimitClock.millis())
+                    .thenReturn(Instant.parse("2026-12-25T00:01:10.500Z").toEpochMilli());
             assertThat(send(client, login(cookie, email, PASSWORD).header("X-CSRF-TOKEN", token))
                             .statusCode())
                     .isEqualTo(204);

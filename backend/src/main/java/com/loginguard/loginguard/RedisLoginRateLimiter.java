@@ -13,18 +13,22 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
 final class RedisLoginRateLimiter implements LoginRateLimiter {
-    private static final String KEY = "loginguard:login:fixed-window";
     private static final String MAC_ALGORITHM = "HmacSHA256";
-    private static final RedisScript<Long> SCRIPT =
+    private static final RedisScript<Long> FIXED_WINDOW =
             RedisScript.of(new ClassPathResource("redis/login-fixed-window.lua"), Long.class);
+    private static final RedisScript<Long> TOKEN_BUCKET =
+            RedisScript.of(new ClassPathResource("redis/login-token-bucket.lua"), Long.class);
 
     private final StringRedisTemplate redis;
+    private final RedisScript<Long> script;
+    private final List<String> keys;
     private final SecretKeySpec secretKey;
     private final String attempts;
     private final String windowMillis;
     private final String maxKeys;
 
-    RedisLoginRateLimiter(StringRedisTemplate redis, String secret, int attempts, Duration window, int maxKeys) {
+    RedisLoginRateLimiter(
+            StringRedisTemplate redis, Algorithm algorithm, String secret, int attempts, Duration window, int maxKeys) {
         long millis = window.toMillis();
         if (attempts < 1 || millis < 1 || maxKeys < 1) {
             throw new IllegalArgumentException("Login rate limit requires positive attempts, window and key capacity");
@@ -35,6 +39,16 @@ final class RedisLoginRateLimiter implements LoginRateLimiter {
                     "Redis login rate limiting requires a shared secret of at least 32 bytes");
         }
         this.redis = redis;
+        if (algorithm == Algorithm.TOKEN_BUCKET) {
+            TokenBucketLoginLimiter.capacity(attempts, millis);
+            script = TOKEN_BUCKET;
+            // Scope balances to their policy and keep both keys in one Redis Cluster hash slot.
+            String prefix = "loginguard:login:{token-bucket:" + attempts + ":" + millis + ":" + maxKeys + "}";
+            keys = List.of(prefix + ":state", prefix + ":expiry");
+        } else {
+            script = FIXED_WINDOW;
+            keys = List.of("loginguard:login:fixed-window");
+        }
         this.secretKey = new SecretKeySpec(secretBytes, MAC_ALGORITHM);
         this.attempts = Integer.toString(attempts);
         this.windowMillis = Long.toString(millis);
@@ -43,7 +57,7 @@ final class RedisLoginRateLimiter implements LoginRateLimiter {
 
     @Override
     public long retryAfterSeconds(String key) {
-        var retryMillis = redis.execute(SCRIPT, List.of(KEY), accountField(key), attempts, windowMillis, maxKeys);
+        var retryMillis = redis.execute(script, keys, accountField(key), attempts, windowMillis, maxKeys);
         if (retryMillis == null || retryMillis < 0) {
             throw new DataAccessResourceFailureException("Redis returned no valid login rate-limit decision");
         }

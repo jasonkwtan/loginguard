@@ -76,7 +76,7 @@ Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always
 
 Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-up, sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
 
-Sign-in allows five attempts per submitted email in each fixed 60-second window. A throttled request returns HTTP 429 with a `Retry-After` delay in seconds. The default store is in-process memory. To share the same allowance across replicas, configure the [Redis login limit](docs/API-PROTECTION.md#2-repeat-across-two-local-instances).
+Sign-in uses a token bucket per submitted email. It starts with five attempts and refills one every 12 seconds by default. A throttled request returns HTTP 429 with a `Retry-After` delay in seconds. The default store is in-process memory. See the [login rate-limit policy](docs/API-PROTECTION.md#single-process-login-policy) for the fixed-window option and [Redis setup](docs/API-PROTECTION.md#2-repeat-across-two-local-instances) for sharing an allowance across replicas.
 
 ### Password hashing and rollback
 
