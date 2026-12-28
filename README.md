@@ -76,6 +76,8 @@ Set `SPRING_PROFILES_ACTIVE=prod` for production deployments. The profile always
 
 Sessions expire after 30 minutes of inactivity or eight hours from creation, whichever comes first. Sign-in rotates the session identifier and preserves its original creation time. Set `LOGINGUARD_SESSION_MAX_AGE` to a positive duration such as `4h` to change the absolute limit. The browser fetches a CSRF token before each sign-up, sign-in and sign-out. Successful sign-out invalidates the server session and expires the browser cookie.
 
+Sign-in uses a token bucket per submitted email. It starts with five attempts and refills one every 12 seconds by default. A throttled request returns HTTP 429 with a `Retry-After` delay in seconds. The default store is in-process memory. See the [login rate-limit policy](docs/API-PROTECTION.md#single-process-login-policy) for the fixed-window option and [Redis setup](docs/API-PROTECTION.md#2-repeat-across-two-local-instances) for sharing an allowance across replicas.
+
 ### Password hashing and rollback
 
 New credentials use Argon2id through Spring Security's delegating password encoder, with 19 MiB of memory, two iterations, one lane, a random 16-byte salt and a 32-byte hash. These cost parameters follow the [OWASP password storage baseline](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html); benchmark authentication under expected load before public deployment. Existing `{bcrypt}` hashes remain valid and are not automatically rewritten. Legacy bcrypt authentication rejects input over 72 UTF-8 bytes rather than silently truncating it.

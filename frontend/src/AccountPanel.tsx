@@ -255,6 +255,13 @@ export default function AccountPanel() {
       })
       if (response.status === 401) {
         setError('Email or password is incorrect.')
+      } else if (response.status === 429) {
+        const seconds = Number(response.headers.get('Retry-After'))
+        const retry =
+          Number.isSafeInteger(seconds) && seconds > 0
+            ? `Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
+            : 'Try again shortly.'
+        setError(`Too many sign-in attempts. ${retry}`)
       } else if (response.status === 204) {
         await refreshAccount()
       } else {
