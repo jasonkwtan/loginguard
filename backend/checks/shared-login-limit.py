@@ -170,6 +170,28 @@ def assert_limit(algorithm, mode, bases, redis):
     return clients[0]
 
 
+def assert_token_bucket_rollback(bases, redis):
+    account, = redis("HKEYS", BUCKET_KEY).splitlines()
+    seconds, micros = map(int, redis("TIME").splitlines())
+    # Model an exhausted bucket last charged before a backward clock adjustment.
+    charged_at = seconds * 1000 + micros // 1000 + 2 * WINDOW * 1000
+    deadline = charged_at + WINDOW * 1000
+    redis("HSET", BUCKET_KEY, account, f"0:{charged_at}")
+    redis("ZADD", BUCKET_EXPIRY, str(deadline), account)
+    for key in (BUCKET_KEY, BUCKET_EXPIRY):
+        assert redis("PEXPIREAT", key, str(deadline)) == "1"
+
+    other = Browser(bases[1]).prepare_login("after-rollback@example.test", "wrong password")
+    assert (status := other()[0]) == 401, status
+    for key in (BUCKET_KEY, BUCKET_EXPIRY):
+        actual = int(redis("PEXPIRETIME", key))
+        assert actual == deadline, (key, actual, deadline)
+    original = Browser(bases[0]).prepare_login(EMAIL, "wrong password")
+    status, headers, _ = original()
+    assert status == 429 and int(headers["Retry-After"]) > WINDOW, (status, headers)
+    print("redis: a new account preserved the exhausted bucket's deadline after rollback")
+
+
 def main(jar, algorithm):
     password = secrets.token_urlsafe(32)
     env = {
@@ -255,6 +277,8 @@ def main(jar, algorithm):
                         wait_until(recovered, 15)
                     print("redis: both replicas healthy, both sessions readable on each, "
                           "new logins returned 503 then recovered on both")
+                    if algorithm == "token-bucket":
+                        assert_token_bucket_rollback(bases, redis)
 
 
 if __name__ == "__main__":

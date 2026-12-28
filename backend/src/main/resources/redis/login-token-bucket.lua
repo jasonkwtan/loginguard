@@ -39,7 +39,9 @@ credits = credits - credits_per_token
 local full_at = charged_at + math.ceil((capacity_credits - credits) / refill_credits_per_millis)
 redis.call('HSET', state, account, string.format('%.0f:%.0f', credits, charged_at))
 redis.call('ZADD', expiry, full_at, account)
-local idle_until = charged_at + window_millis
+-- After a clock rollback, another account can still have a later deadline.
+local idle_until = math.max(charged_at + window_millis,
+    redis.call('PEXPIRETIME', state), redis.call('PEXPIRETIME', expiry))
 redis.call('PEXPIREAT', state, idle_until)
 redis.call('PEXPIREAT', expiry, idle_until)
 return 0
