@@ -20,7 +20,7 @@ export default defineConfig({
       env: {
         SERVER_ADDRESS: '127.0.0.1',
         SPRING_PROFILES_ACTIVE: process.env.LOGINGUARD_ADMIN_ID
-          ? 'local-demo,lab-admin'
+          ? 'local-demo,account-admin'
           : 'local-demo',
         LOGINGUARD_DEMO_EMAIL: email,
         LOGINGUARD_DEMO_PASSWORD: password,

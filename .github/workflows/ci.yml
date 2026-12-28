@@ -54,7 +54,7 @@ jobs:
           POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           mise exec -- ./backend/mvnw -f backend/pom.xml --batch-mode test \
-            -Dspring.profiles.active=prod,lab-admin \
+            -Dspring.profiles.active=prod \
             -Dtest=SessionLoginTests#registrationRequiresCsrfAndPreservesExistingCredentials+administrationIsUnavailableWithoutAnEnabledProfile
       - name: Upload backend reports
         if: ${{ !cancelled() }}

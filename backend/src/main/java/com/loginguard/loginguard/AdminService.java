@@ -8,7 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
@@ -17,23 +16,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Profile(AdminService.ENABLED_PROFILES)
 class AdminService {
-    static final String ENABLED_PROFILES = "(lab-admin & !prod) | (prod & account-admin)";
+    static final String ENABLED_PROFILES = "account-admin";
     private static final Logger LOG = LoggerFactory.getLogger(AdminService.class);
 
     private final JdbcClient jdbc;
     private final SessionService sessions;
     private final UUID adminId;
-    private final boolean production;
 
-    AdminService(
-            JdbcClient jdbc,
-            SessionService sessions,
-            Environment environment,
-            @Value("${loginguard.admin.id}") UUID adminId) {
+    AdminService(JdbcClient jdbc, SessionService sessions, @Value("${loginguard.admin.id}") UUID adminId) {
         this.jdbc = jdbc;
         this.sessions = sessions;
         this.adminId = adminId;
-        this.production = environment.matchesProfiles("prod");
     }
 
     record AdminUser(UUID id, String email, boolean canDelete) {}
@@ -49,11 +42,10 @@ class AdminService {
     }
 
     List<AdminUser> users() {
-        return jdbc.sql("SELECT id, email, disposable FROM users ORDER BY email")
+        return jdbc.sql("SELECT id, email FROM users ORDER BY email")
                 .query((row, index) -> {
                     var id = row.getObject("id", UUID.class);
-                    return new AdminUser(
-                            id, row.getString("email"), !isAdmin(id) && (production || row.getBoolean("disposable")));
+                    return new AdminUser(id, row.getString("email"), !isAdmin(id));
                 })
                 .list();
     }
@@ -74,13 +66,8 @@ class AdminService {
     @Transactional
     boolean delete(UUID id) {
         var deleted = jdbc.sql("""
-                        DELETE FROM users WHERE id = :id AND id <> :admin AND (:production OR disposable)
-                        """)
-                        .param("id", id)
-                        .param("admin", adminId)
-                        .param("production", production)
-                        .update()
-                == 1;
+                        DELETE FROM users WHERE id = :id AND id <> :admin
+                        """).param("id", id).param("admin", adminId).update() == 1;
         LOG.info("Account admin {} deletion target={} applied={}", adminId, id, deleted);
         return deleted;
     }

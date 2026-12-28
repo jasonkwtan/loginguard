@@ -5,4 +5,4 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles(
         value = {"prod", "account-admin"},
         inheritProfiles = false)
-class ProductionAdminTests extends LabAdminTests {}
+class ProductionAdminTests extends AdminTests {}

@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -20,8 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "loginguard.admin.id=fa1e2000-0000-4000-8000-000000000001")
-@ActiveProfiles("lab-admin")
-class LabAdminTests {
+@ActiveProfiles("account-admin")
+class AdminTests {
     private static final UUID ADMIN_ID = UUID.fromString("fa1e2000-0000-4000-8000-000000000001");
     private static final String PASSWORD = "isolated lab test password";
     private static final String USERS = "/api/admin/users";
@@ -38,17 +37,13 @@ class LabAdminTests {
     @Autowired
     private JsonMapper json;
 
-    @Autowired
-    private Environment environment;
-
     @Test
     void appliesRoleOwnerCsrfAndDeletionBoundaries() throws Exception {
         var targetId = UUID.randomUUID();
         var ordinaryId = UUID.randomUUID();
-        var admin = createUser(ADMIN_ID, false);
-        var production = environment.matchesProfiles("prod");
-        var target = createUser(targetId, !production);
-        var ordinary = createUser(ordinaryId, false);
+        var admin = createUser(ADMIN_ID);
+        var target = createUser(targetId);
+        var ordinary = createUser(ordinaryId);
         var targetPath = USERS + "/" + targetId;
         try (var client = HttpClient.newHttpClient()) {
             assertThat(send(client, USERS, null).statusCode()).isEqualTo(401);
@@ -91,10 +86,6 @@ class LabAdminTests {
                         send(client, "/api/account", otherTargetCookie).statusCode()
                     })
                     .containsExactlyInAnyOrder(200, 401);
-            if (!production) {
-                assertThat(delete(client, USERS + "/" + ordinaryId, adminCookie).statusCode())
-                        .isEqualTo(404);
-            }
             var additionalTargetCookie = signIn(client, target);
             assertThat(delete(client, targetPath, adminCookie).statusCode()).isEqualTo(204);
             assertThat(send(client, "/api/account", targetCookie).statusCode()).isEqualTo(401);
@@ -118,14 +109,10 @@ class LabAdminTests {
         }
     }
 
-    private String createUser(UUID id, boolean disposable) {
-        var email = id + "@lab-admin.example.test";
+    private String createUser(UUID id) {
+        var email = id + "@admin.example.test";
         jdbc.update(
-                "INSERT INTO users (id, email, password_hash, disposable) VALUES (?, ?, ?, ?)",
-                id,
-                email,
-                passwords.encode(PASSWORD),
-                disposable);
+                "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)", id, email, passwords.encode(PASSWORD));
         return email;
     }
 

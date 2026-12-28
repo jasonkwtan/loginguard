@@ -90,7 +90,7 @@ After signing in, select **View sessions** to see your active sessions, includin
 
 The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{handle}`. Handles are opaque display identifiers. The server returns 404 for unknown and other users' handles.
 
-## Golden-path application and lab administration
+## Golden-path application and account administration
 
 Sign-in opens `/app`, an example application that reads its signed-in account from Spring. Opening a protected `/app` route while signed out preserves its path and query through sign-in. Session management and sign-out are available from the application page.
 
@@ -98,13 +98,11 @@ React Router matches the application routes and redirects signed-out visitors to
 
 When serving the React build, configure the host to serve the SPA entry for browser routes such as `/app/reports`, and forward `/api/` to Spring. The local Vite setup already handles both.
 
-For lab administration, use an isolated, disposable database. Create an admin account and any test accounts through the existing demo provisioning or sign-up flow. Find the admin's UUID in `users.id`. To allow deletion of a specific test account, set that row's `disposable` flag to `true` in the test database. New accounts start with the flag set to `false`.
+Account administration is an optional starter feature. Enable the `account-admin` Spring profile and set `LOGINGUARD_ADMIN_ID` to the UUID of an existing account in `users.id`. Keep `prod` active in production. Open `/app/admin` and sign in. Spring assigns the admin role at login and rechecks the configured identity on each admin request.
 
-Restart the local backend with `lab-admin` active and `LOGINGUARD_ADMIN_ID` set to the admin UUID. Open `/app/admin` and sign in. In the lab, admins can list users, inspect and revoke individual sessions, and delete explicitly marked test accounts.
+The admin can list starter-managed accounts, revoke individual sessions, and permanently delete another account. The same PostgreSQL transaction removes all stored sessions for the deleted account. The configured admin account is protected from deletion. Adopting apps remain responsible for data in their own tables and services.
 
-For production LoginGuard administration, activate both `prod` and `account-admin` and set `LOGINGUARD_ADMIN_ID` to an existing authorized LoginGuard account's UUID. The role is assigned at sign-in and the API rechecks the configured identity on each admin request. The configured admin can permanently delete another LoginGuard account. PostgreSQL removes all stored sessions for that account in the same transaction. The configured admin account is protected from deletion. Administration is disabled by default, and `lab-admin` alone cannot enable it in production. Deletion covers LoginGuard accounts and sessions.
-
-To include the lab browser test, set `LOGINGUARD_ADMIN_ID` to a fresh UUID before running the browser command below. This opt-in test requires `psql` on `PATH` and updates only its generated demo and test account rows. Run it only against a disposable database.
+To include the account administration browser test, set `LOGINGUARD_ADMIN_ID` to a fresh UUID before running the browser command below. This opt-in test requires `psql` on `PATH` and updates its generated demo and test account rows. Run it against a disposable database.
 
 ## Development
 

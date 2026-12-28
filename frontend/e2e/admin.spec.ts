@@ -11,13 +11,13 @@ async function signIn(page: Page, email: string, password: string) {
   await expect(page).toHaveURL('/app')
 }
 
-test('lab administration revokes a selected session and deletes a disposable user', async ({
+test('account administration revokes a selected session and deletes a user', async ({
   browser,
   baseURL,
   page,
 }) => {
   const adminId = process.env.LOGINGUARD_ADMIN_ID
-  test.skip(!adminId, 'Enable the lab profile on a disposable database')
+  test.skip(!adminId, 'Enable account administration on a disposable database')
   const adminEmail = process.env.LOGINGUARD_E2E_EMAIL
   const adminPassword = process.env.LOGINGUARD_E2E_PASSWORD
   if (!adminId || !adminEmail || !adminPassword) {
@@ -71,8 +71,8 @@ test('lab administration revokes a selected session and deletes a disposable use
       {
         env: { ...process.env, PGPASSWORD: process.env.POSTGRES_PASSWORD },
         input: `
-          UPDATE users SET id = :'admin_id', disposable = false WHERE email = :'admin_email';
-          UPDATE users SET id = :'target_id', disposable = true WHERE email = :'target_email';
+          UPDATE users SET id = :'admin_id' WHERE email = :'admin_email';
+          UPDATE users SET id = :'target_id' WHERE email = :'target_email';
         `,
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'pipe'],
