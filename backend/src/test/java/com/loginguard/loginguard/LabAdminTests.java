@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -18,12 +19,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "loginguard.lab.admin-id=fa1e2000-0000-4000-8000-000000000001")
+        properties = "loginguard.admin.id=fa1e2000-0000-4000-8000-000000000001")
 @ActiveProfiles("lab-admin")
 class LabAdminTests {
     private static final UUID ADMIN_ID = UUID.fromString("fa1e2000-0000-4000-8000-000000000001");
     private static final String PASSWORD = "isolated lab test password";
-    private static final String USERS = "/api/lab/admin/users";
+    private static final String USERS = "/api/admin/users";
 
     @LocalServerPort
     private int port;
@@ -37,12 +38,16 @@ class LabAdminTests {
     @Autowired
     private JsonMapper json;
 
+    @Autowired
+    private Environment environment;
+
     @Test
-    void appliesRoleOwnerCsrfAndDisposableBoundaries() throws Exception {
+    void appliesRoleOwnerCsrfAndDeletionBoundaries() throws Exception {
         var targetId = UUID.randomUUID();
         var ordinaryId = UUID.randomUUID();
         var admin = createUser(ADMIN_ID, false);
-        var target = createUser(targetId, true);
+        var production = environment.matchesProfiles("prod");
+        var target = createUser(targetId, !production);
         var ordinary = createUser(ordinaryId, false);
         var targetPath = USERS + "/" + targetId;
         try (var client = HttpClient.newHttpClient()) {
@@ -54,7 +59,16 @@ class LabAdminTests {
             var adminCookie = signIn(client, admin);
             assertThat(send(client, USERS, ordinaryCookie).statusCode()).isEqualTo(403);
             assertThat(delete(client, targetPath, ordinaryCookie).statusCode()).isEqualTo(403);
-            assertThat(send(client, USERS, adminCookie).body()).contains(target, ordinary, admin);
+            var directory = send(client, USERS, adminCookie);
+            assertThat(directory.statusCode()).isEqualTo(200);
+            assertThat(directory.body()).contains(target, ordinary, admin);
+            assertThat(delete(client, USERS + "/" + ADMIN_ID, adminCookie).statusCode())
+                    .isEqualTo(404);
+            assertThat(client.send(
+                                    request(targetPath, adminCookie).DELETE().build(),
+                                    HttpResponse.BodyHandlers.ofString())
+                            .statusCode())
+                    .isEqualTo(403);
 
             var list = send(client, targetPath + "/sessions", adminCookie);
             assertThat(list.statusCode()).isEqualTo(200);
@@ -77,14 +91,19 @@ class LabAdminTests {
                         send(client, "/api/account", otherTargetCookie).statusCode()
                     })
                     .containsExactlyInAnyOrder(200, 401);
-            assertThat(delete(client, USERS + "/" + ordinaryId, adminCookie).statusCode())
-                    .isEqualTo(404);
+            if (!production) {
+                assertThat(delete(client, USERS + "/" + ordinaryId, adminCookie).statusCode())
+                        .isEqualTo(404);
+            }
+            var additionalTargetCookie = signIn(client, target);
             assertThat(delete(client, targetPath, adminCookie).statusCode()).isEqualTo(204);
             assertThat(send(client, "/api/account", targetCookie).statusCode()).isEqualTo(401);
             assertThat(send(client, "/api/account", otherTargetCookie).statusCode())
                     .isEqualTo(401);
             assertThat(send(client, "/api/account", ordinaryCookie).statusCode())
                     .isEqualTo(200);
+            assertThat(send(client, "/api/account", additionalTargetCookie).statusCode())
+                    .isEqualTo(401);
             assertThat(login(client, target).statusCode()).isEqualTo(401);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Integer.class, targetId))
                     .isZero();

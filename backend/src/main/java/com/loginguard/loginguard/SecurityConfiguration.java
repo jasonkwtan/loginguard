@@ -39,7 +39,7 @@ class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             Optional<SignupController> signup,
-            Optional<LabAdminService> labAdmin,
+            Optional<AdminService> accountAdmin,
             @Value("${loginguard.session.max-age}") Duration maxAge,
             LoginRateLimiter loginLimiter) {
         if (signup.isPresent()) {
@@ -50,9 +50,9 @@ class SecurityConfiguration {
         var revoke = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/sessions/{handle}");
         var loginRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN_PATH);
         var logoutRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/logout");
-        var admin = PathPatternRequestMatcher.withDefaults().matcher("/api/lab/admin/**");
+        var admin = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
         return http.authorizeHttpRequests(authorize -> {
-                    labAdmin.ifPresent(service -> authorize
+                    accountAdmin.ifPresent(service -> authorize
                             .requestMatchers(admin)
                             .access((authentication, context) ->
                                     new AuthorizationDecision(service.hasAccess(authentication.get()))));
@@ -74,7 +74,7 @@ class SecurityConfiguration {
                         (request, response, failure) -> response.setStatus((account.matches(request)
                                                 || sessions.matches(request)
                                                 || revoke.matches(request)
-                                                || (labAdmin.isPresent() && admin.matches(request))
+                                                || (accountAdmin.isPresent() && admin.matches(request))
                                         ? HttpStatus.UNAUTHORIZED
                                         : HttpStatus.FORBIDDEN)
                                 .value())))
@@ -130,7 +130,7 @@ class SecurityConfiguration {
     }
 
     @Bean
-    UserDetailsService userDetailsService(JdbcClient jdbc, Optional<LabAdminService> labAdmin) {
+    UserDetailsService userDetailsService(JdbcClient jdbc, Optional<AdminService> accountAdmin) {
         return email -> jdbc.sql("SELECT id, email, password_hash FROM users WHERE email = :email")
                 .param("email", email)
                 .query((row, index) -> {
@@ -138,8 +138,10 @@ class SecurityConfiguration {
                     return User.withUsername(row.getString("email"))
                             .password(row.getString("password_hash"))
                             .roles(
-                                    labAdmin.filter(admin -> admin.isAdmin(id)).isPresent()
-                                            ? new String[] {"USER", "LAB_ADMIN"}
+                                    accountAdmin
+                                                    .filter(admin -> admin.isAdmin(id))
+                                                    .isPresent()
+                                            ? new String[] {"USER", "ACCOUNT_ADMIN"}
                                             : new String[] {"USER"})
                             .build();
                 })

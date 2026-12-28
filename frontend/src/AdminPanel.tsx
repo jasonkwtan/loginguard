@@ -1,22 +1,22 @@
 import { useState } from 'react'
 import { requestWithCsrf } from './requests'
 
-type LabUser = { id: string; email: string; disposable: boolean }
-type LabSession = { handle: string; createdAt: string }
-const usersPath = '/api/lab/admin/users'
+type AdminUser = { id: string; email: string; canDelete: boolean }
+type AdminSession = { handle: string; createdAt: string }
+const usersPath = '/api/admin/users'
 
-export default function LabAdmin({
+export default function AdminPanel({
   onSessionEnded,
 }: {
   onSessionEnded: () => void
 }) {
-  const [users, setUsers] = useState<LabUser[]>([])
-  const [selected, setSelected] = useState<LabUser>()
-  const [sessions, setSessions] = useState<LabSession[]>([])
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [selected, setSelected] = useState<AdminUser>()
+  const [sessions, setSessions] = useState<AdminSession[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
-  function userPath(user: LabUser) {
+  function userPath(user: AdminUser) {
     return `${usersPath}/${encodeURIComponent(user.id)}`
   }
 
@@ -26,7 +26,7 @@ export default function LabAdmin({
     try {
       await action()
     } catch {
-      setMessage('Lab request failed. Try again.')
+      setMessage('Admin request failed. Try again.')
     } finally {
       setBusy(false)
     }
@@ -37,14 +37,14 @@ export default function LabAdmin({
       onSessionEnded()
       return false
     }
-    if (!response.ok) throw new Error('Lab request failed')
+    if (!response.ok) throw new Error('Admin request failed')
     return true
   }
 
   async function loadUsers() {
     const response = await fetch(usersPath)
     if (accepted(response)) {
-      const data = (await response.json()) as LabUser[]
+      const data = (await response.json()) as AdminUser[]
       setUsers(data)
       setSelected(undefined)
       setSessions([])
@@ -52,15 +52,15 @@ export default function LabAdmin({
     }
   }
 
-  async function loadSessions(user: LabUser) {
+  async function loadSessions(user: AdminUser) {
     const response = await fetch(`${userPath(user)}/sessions`)
     if (accepted(response)) {
-      setSessions((await response.json()) as LabSession[])
+      setSessions((await response.json()) as AdminSession[])
       setSelected(user)
     }
   }
 
-  async function revoke(user: LabUser, session: LabSession) {
+  async function revoke(user: AdminUser, session: AdminSession) {
     const response = await requestWithCsrf(
       `${userPath(user)}/sessions/${encodeURIComponent(session.handle)}`,
       { method: 'DELETE' },
@@ -71,18 +71,23 @@ export default function LabAdmin({
     }
   }
 
-  async function deleteUser(user: LabUser) {
-    if (!window.confirm(`Delete the test account ${user.email}?`)) return
+  async function deleteUser(user: AdminUser) {
+    if (
+      !window.confirm(
+        `Delete ${user.email} permanently? This ends all sessions for this account.`,
+      )
+    )
+      return
     const response = await requestWithCsrf(userPath(user), { method: 'DELETE' })
     if (accepted(response)) {
       await loadUsers()
-      setMessage('Test account deleted.')
+      setMessage('Account deleted.')
     }
   }
 
   return (
-    <section aria-labelledby="lab-users">
-      <h2 id="lab-users">Users</h2>
+    <section aria-labelledby="admin-users">
+      <h2 id="admin-users">Users</h2>
       <button disabled={busy} onClick={() => void run(loadUsers)}>
         Load users
       </button>
@@ -96,13 +101,13 @@ export default function LabAdmin({
             >
               View sessions
             </button>
-            {user.disposable && (
+            {user.canDelete && (
               <button
                 className="secondary-button"
                 disabled={busy}
                 onClick={() => void run(() => deleteUser(user))}
               >
-                Delete test account
+                Delete account
               </button>
             )}
           </li>

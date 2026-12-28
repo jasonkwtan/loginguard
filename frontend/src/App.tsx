@@ -11,7 +11,7 @@ import {
 import AccountPanel from './AccountPanel'
 import { useAuth } from './authContext'
 import { AuthProvider } from './AuthProvider'
-import LabAdmin from './LabAdmin'
+import AdminPanel from './AdminPanel'
 import SignInPanel from './SignInPanel'
 import './App.css'
 import { applicationPath, returnDestination } from './applicationRoutes'
@@ -144,11 +144,11 @@ function RequireSession() {
   )
 }
 
-function RequireLabAdmin() {
+function RequireAccountAdmin() {
   const { account } = useAuth()
 
-  if (account.status === 'signed-in' && account.labAdmin) return <Outlet />
-  return <h1>Lab administration is unavailable.</h1>
+  if (account.status === 'signed-in' && account.accountAdmin) return <Outlet />
+  return <h1>Account administration is unavailable.</h1>
 }
 
 function ApplicationLayout() {
@@ -161,7 +161,9 @@ function ApplicationLayout() {
         <Link className="wordmark" to={applicationPath}>
           LoginGuard
         </Link>
-        {account.labAdmin && <Link to="/app/admin">Lab administration</Link>}
+        {account.accountAdmin && (
+          <Link to="/app/admin">Account administration</Link>
+        )}
       </header>
       <section className="intro">
         <div className="intro-copy">
@@ -184,12 +186,12 @@ function ApplicationHome() {
   )
 }
 
-function LabAdminPage() {
+function AccountAdminPage() {
   const { refreshAccount } = useAuth()
   return (
     <>
-      <h1>Lab administration</h1>
-      <LabAdmin onSessionEnded={() => void refreshAccount()} />
+      <h1>Account administration</h1>
+      <AdminPanel onSessionEnded={() => void refreshAccount()} />
     </>
   )
 }
@@ -205,8 +207,8 @@ export default function App() {
             caseSensitive
             element={<ApplicationLayout />}
           >
-            <Route element={<RequireLabAdmin />}>
-              <Route path="admin/*" element={<LabAdminPage />} />
+            <Route element={<RequireAccountAdmin />}>
+              <Route path="admin/*" element={<AccountAdminPage />} />
             </Route>
             <Route path="*" element={<ApplicationHome />} />
           </Route>

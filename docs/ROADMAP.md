@@ -26,13 +26,13 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Shared login rate limit verified locally.** In the [two-instance exercise](API-PROTECTION.md#2-repeat-across-two-local-instances), independent memory stores admitted six attempts and a shared Redis store admitted three across the same two replicas with each policy. The test verified expiry, shared capacity, 503 on both login endpoints during an outage, continued health and session access, and successful sign-in after Redis restarted. Maven verification, production-profile checks, frontend verification and all six Chromium checks passed.
 
-**Application slice verified locally.** React Router sends the browser to `/app` after sign-in and restores validated protected paths and queries. A session provider feeds the signed-in route guard and the separate lab admin guard. The opt-in [lab admin area](#lab-admin-area) can list users, revoke selected sessions, and delete disposable accounts. PostgreSQL-backed HTTP tests and Chromium verify denial and revocation, and production-profile HTTP tests verify the lab API is disabled.
+**Application slice verified locally.** React Router sends the browser to `/app` after sign-in and restores validated protected paths and queries. A session provider feeds the signed-in route guard and the separate account admin guard. The opt-in [admin area](#lab-admin-area) can list users, revoke selected sessions, and delete accounts within the active profile’s policy. PostgreSQL-backed HTTP tests verify production deletion with explicit opt-in, default denial, and revocation. Chromium exercises the lab flow.
 
 **Next task.** Start milestone 3 by packaging the Sessions + Rate limiting preset as a runnable ZIP and verifying it from a clean extraction.
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
-**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [lab admin area](#lab-admin-area) belongs to the lab.
+**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [admin area](#lab-admin-area) belongs to LoginGuard.
 
 **Maintaining the handoff.** When resuming milestone work, compare this handoff with the working tree and recent checks. When work changes the milestone status, record the observed result, the check or decision that supports it, and the next unfinished step here. Keep setup commands in the README and link detailed decisions or experiments from the relevant milestone.
 
@@ -61,9 +61,9 @@ The adopting team keeps its React routes, navigation, and branding. Add the star
 
 ## Lab admin area
 
-The lab's `/app/admin` route uses the same sign-in flow as `/app`. Its API is active only with the explicit `lab-admin` profile when `prod` is inactive. The server derives the lab role from a configured account UUID. [Local setup](../README.md#golden-path-application-and-lab-administration).
+LoginGuard's `/app/admin` route uses the same sign-in flow as `/app`. Admin access requires a configured account UUID and either the `lab-admin` profile outside production or the `account-admin` profile alongside `prod`. [Local and production setup](../README.md#golden-path-application-and-lab-administration).
 
-Admins can list users, view a selected user's active sessions, revoke a specific session, and delete accounts explicitly marked as disposable. Privileged writes require CSRF protection, and deletion cascades to the account's stored sessions. The backend logs the configured acting admin UUID, target UUID, and action result. Keep these screens and APIs out of the distributed starter.
+Admins can list users, view a selected user's active sessions, and revoke a specific session. In the lab they can delete disposable accounts. In production they can permanently delete another LoginGuard account. Both deletion paths cascade to stored LoginGuard sessions. Privileged writes require CSRF protection, and the backend logs the acting admin UUID, target UUID, and result. Adopting apps own their data and define their own administration policy.
 
 ## Golden paths
 
@@ -125,8 +125,9 @@ Authentication establishes who is calling. Authorization decides whether that ca
 | Anonymous caller reads a private account | 401. Browser navigation may separately initiate sign-in. |
 | Owner lists their sessions or revokes one with a valid CSRF token | List only their own entries. After revocation the next protected request with that session gets 401. Use opaque display handles. |
 | Another signed-in user requests or revokes that session | Return the same 404 as an unknown handle. Verify the owner's session still works. |
-| Anonymous caller or regular user calls an enabled lab admin API | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
+| Anonymous caller or regular user calls an enabled admin API | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
 | Lab admin lists a user's sessions, revokes one, or deletes a dummy account | Scope the action to the selected user. Require a valid CSRF token for writes. Only explicitly marked dummy accounts can be deleted. |
+| Production LoginGuard admin deletes another account | With production administration explicitly enabled, permanently delete the account and its stored sessions in the same transaction. Require CSRF and protect the configured admin account. |
 | Ordinary user reads the restricted audit view (follow-up) | 403. An explicitly authorized audit reader can read redacted entries. This role grants no cross-account revocation. |
 | API client has a valid token with read scope (JWT follow-up) | Read succeeds. A write requiring a different scope gets 403. Ownership rules still apply to user-owned records. |
 | A role is removed (role-based access follow-up) | Document and test when the change takes effect for stored sessions and already-issued tokens. Record the maximum stale-permission interval for the chosen configuration. |

@@ -4,7 +4,7 @@ export type Account =
   | { status: 'loading' }
   | { status: 'unavailable' }
   | { status: 'signed-out'; signupEnabled: boolean }
-  | { status: 'signed-in'; email: string; labAdmin: boolean }
+  | { status: 'signed-in'; email: string; accountAdmin: boolean }
 
 type Auth = {
   account: Account

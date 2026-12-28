@@ -16,7 +16,7 @@ test('lab administration revokes a selected session and deletes a disposable use
   baseURL,
   page,
 }) => {
-  const adminId = process.env.LOGINGUARD_LAB_ADMIN_ID
+  const adminId = process.env.LOGINGUARD_ADMIN_ID
   test.skip(!adminId, 'Enable the lab profile on a disposable database')
   const adminEmail = process.env.LOGINGUARD_E2E_EMAIL
   const adminPassword = process.env.LOGINGUARD_E2E_PASSWORD
@@ -27,7 +27,7 @@ test('lab administration revokes a selected session and deletes a disposable use
   const password = crypto.randomUUID()
   const admin = await browser.newPage({ baseURL })
   const other = await browser.newPage({ baseURL })
-  const api = '/api/lab/admin/users'
+  const api = '/api/admin/users'
 
   try {
     expect((await page.request.get(api)).status()).toBe(401)
@@ -85,7 +85,7 @@ test('lab administration revokes a selected session and deletes a disposable use
     await signIn(other, email, password)
     await page.goto('/app/admin')
     await expect(
-      page.getByText('Lab administration is unavailable.'),
+      page.getByText('Account administration is unavailable.'),
     ).toBeVisible()
     expect((await page.request.get(api)).status()).toBe(403)
     const csrf = (await (await page.request.get('/api/csrf')).json()) as {
@@ -101,7 +101,7 @@ test('lab administration revokes a selected session and deletes a disposable use
     ).toBe(403)
 
     await signIn(admin, adminEmail, adminPassword)
-    await admin.getByRole('link', { name: 'Lab administration' }).click()
+    await admin.getByRole('link', { name: 'Account administration' }).click()
     await admin.getByRole('button', { name: 'Load users' }).click()
     const target = admin.getByRole('listitem').filter({ hasText: email })
     await target.getByRole('button', { name: 'View sessions' }).click()
@@ -118,8 +118,8 @@ test('lab administration revokes a selected session and deletes a disposable use
     await expect(other.getByLabel('Email')).toBeVisible()
 
     admin.once('dialog', (dialog) => void dialog.accept())
-    await target.getByRole('button', { name: 'Delete test account' }).click()
-    await expect(admin.getByText('Test account deleted.')).toBeVisible()
+    await target.getByRole('button', { name: 'Delete account' }).click()
+    await expect(admin.getByText('Account deleted.')).toBeVisible()
     expect((await page.request.get('/api/account')).status()).toBe(401)
     await page.reload()
     await expect(page.getByLabel('Email')).toBeVisible()

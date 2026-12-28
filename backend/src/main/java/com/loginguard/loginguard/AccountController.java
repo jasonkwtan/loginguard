@@ -9,10 +9,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class AccountController {
-    private final Optional<LabAdminService> labAdmin;
+    private final Optional<AdminService> accountAdmin;
 
-    AccountController(Optional<LabAdminService> labAdmin) {
-        this.labAdmin = labAdmin;
+    AccountController(Optional<AdminService> accountAdmin) {
+        this.accountAdmin = accountAdmin;
     }
 
     @GetMapping("/api/csrf")
@@ -22,8 +22,8 @@ class AccountController {
 
     @GetMapping("/api/account")
     Map<String, Object> account(Authentication authentication) {
-        if (labAdmin.filter(admin -> admin.hasAccess(authentication)).isPresent()) {
-            return Map.of("email", authentication.getName(), "labAdmin", true);
+        if (accountAdmin.filter(admin -> admin.hasAccess(authentication)).isPresent()) {
+            return Map.of("email", authentication.getName(), "accountAdmin", true);
         }
         return Map.of("email", authentication.getName());
     }

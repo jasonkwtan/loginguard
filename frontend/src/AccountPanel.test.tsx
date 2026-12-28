@@ -213,7 +213,7 @@ test('an ordinary session cannot render the nested lab admin routes', async () =
 
   expect(
     await screen.findByRole('heading', {
-      name: 'Lab administration is unavailable.',
+      name: 'Account administration is unavailable.',
     }),
   ).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Load users' })).toBeNull()

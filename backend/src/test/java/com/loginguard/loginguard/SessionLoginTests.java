@@ -437,10 +437,10 @@ class SessionLoginTests {
     }
 
     @Test
-    void labAdministrationIsUnavailableWithoutTheLabProfile() throws Exception {
+    void administrationIsUnavailableWithoutAnEnabledProfile() throws Exception {
         try (var client = HttpClient.newHttpClient()) {
             var cookie = signIn(client, email);
-            var path = "/api/lab/admin/users";
+            var path = "/api/admin/users";
             assertThat(send(client, request(path).GET()).statusCode()).isEqualTo(403);
             assertThat(send(
                                     client,

@@ -12,17 +12,17 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@Profile("lab-admin & !prod")
-@RequestMapping("/api/lab/admin/users")
-class LabAdminController {
-    private final LabAdminService admin;
+@Profile(AdminService.ENABLED_PROFILES)
+@RequestMapping("/api/admin/users")
+class AdminController {
+    private final AdminService admin;
 
-    LabAdminController(LabAdminService admin) {
+    AdminController(AdminService admin) {
         this.admin = admin;
     }
 
     @GetMapping
-    List<LabAdminService.LabUser> users() {
+    List<AdminService.AdminUser> users() {
         return admin.users();
     }
 

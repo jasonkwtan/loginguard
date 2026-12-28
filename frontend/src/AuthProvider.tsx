@@ -21,7 +21,7 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
     return {
       status: 'signed-in',
       email: account.email,
-      labAdmin: 'labAdmin' in account && account.labAdmin === true,
+      accountAdmin: 'accountAdmin' in account && account.accountAdmin === true,
     }
   }
   return { status: 'unavailable' }
