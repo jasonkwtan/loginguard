@@ -1,0 +1,36 @@
+#cloud-config
+users:
+  - default
+  - name: sre
+    shell: /bin/bash
+    groups: [sudo, docker]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - "@SSH_KEY@"
+ssh_pwauth: false
+disable_root: true
+package_update: true
+packages:
+  - openssh-server
+  - docker.io
+  - docker-compose-v2
+  - curl
+  - wget
+  - jq
+  - git
+  - vim
+  - tmux
+  - htop
+  - sysstat
+  - iotop
+  - iproute2
+  - bind9-dnsutils
+  - tcpdump
+  - traceroute
+  - netcat-openbsd
+  - lsof
+  - strace
+runcmd:
+  - [systemctl, enable, --now, ssh]
+  - [systemctl, enable, --now, docker]
