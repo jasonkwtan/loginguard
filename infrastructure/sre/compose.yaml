@@ -1,0 +1,51 @@
+name: loginguard-sre
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: loginguard
+      POSTGRES_USER: loginguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loginguard -d loginguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  backend:
+    build: ../../backend
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/loginguard
+      POSTGRES_USER: loginguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: loginguard
+      SPRING_PROFILES_ACTIVE: local-demo
+      LOGINGUARD_DEMO_EMAIL: demo@example.test
+      LOGINGUARD_DEMO_PASSWORD: ${DEMO_PASSWORD:?Set DEMO_PASSWORD}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+  frontend:
+    build: ../../frontend
+    restart: unless-stopped
+    ports:
+      - "8088:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+volumes:
+  postgres_data:
