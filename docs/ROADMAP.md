@@ -135,6 +135,8 @@ Use isolated owner and second-user identities for the first release. Add a separ
 
 Complete single-process and Redis-backed login rate limiting in milestone 2. Keep public registration disabled until email verification and registration abuse controls are in place. Add a verified password recovery flow before offering self-service recovery. Cover MFA in the [enterprise identity phase](#authentication-and-identity-curriculum). Rerun the HTTP integration and browser checks when changing the session flow.
 
+**Future login abuse controls.** Validate a realistic threat model for distributed guessing, shared networks and targeted denial of service. Evaluate layered per-account and per-IP limits, bounded progressive delays and whether successful attempts should consume allowance. Measure both protection and lockout risk before changing the five-attempt, one-minute default.
+
 ## Architecture and security decisions
 
 The demo uses a React SPA and a Spring MVC modular monolith. Use Vite to proxy local API calls and Flyway to manage schemas. CloudFront serves the catalog and S3 stores versioned starter artifacts. The generator runs on ECS Fargate and remains stateless. Generated apps build and run in isolation. Bind all local-only controls to the demo configuration.

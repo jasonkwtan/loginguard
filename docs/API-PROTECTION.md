@@ -33,6 +33,14 @@ An account key groups attempts for a submitted email even when the source addres
 
 With a five-attempt allowance, the fixed window can admit five attempts just before a boundary and five more just after it. The default token bucket admits the initial burst and refills gradually. A token bucket can admit more than five attempts in a rolling minute when it starts full. AWS API Gateway also uses token buckets to set a sustained rate and a burst allowance. [AWS API Gateway throttling](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-throttling.html)
 
+If the clock moves backward, an active fixed window keeps its original end time. The memory store advances only to a later window. Redis uses the remaining lifetime of the existing hash. A rejection can therefore advertise more than one period. Neither store can recover state already discarded after a forward jump.
+
+### Integer token accounting
+
+For A attempts over W milliseconds, each token costs W credits and each millisecond restores A credits. A bucket holds A × W credits. Elapsed time is capped at W and the addition is capped at the missing balance, so neither the refill product nor the resulting balance exceeds capacity. Divide missing credits by A and round up to get the wait in milliseconds.
+
+Redis Lua uses binary64 numbers, which represent every integer through 2^53. The conservative 2^52 capacity limit also bounds W. Adding up to W to an epoch timestamp of at most 2^52 ms keeps the full-bucket score and idle expiry within 2^53. Allowing 2^53 credits with A = 1 could lose a millisecond when adding an odd timestamp. Java checks by division before multiplying and uses the same bound for both stores.
+
 ## 2. Repeat across two local instances
 
 Set `LOGINGUARD_LOGIN_RATE_LIMIT_STORE=redis` on every replica. Use the same Redis endpoint, database, algorithm, attempts, period and maximum key count. Set `LOGINGUARD_LOGIN_RATE_LIMIT_REDIS_KEY_SECRET` to the same randomly generated secret of at least 32 bytes on each replica. It derives the account fields stored in Redis. Configure the connection with `SPRING_DATA_REDIS_HOST` and `SPRING_DATA_REDIS_PORT`, or `SPRING_DATA_REDIS_URL` for an authenticated or TLS connection. Use a dedicated Redis database or instance for each deployment. Apply policy or secret changes together across replicas to keep a single allowance.
@@ -49,6 +57,14 @@ mise exec -- python backend/checks/shared-login-limit.py backend/target/logingua
 ```
 
 The fixture sends eight attempts for one synthetic account with a burst of three and a refill period of 12 seconds. Pass `--algorithm fixed-window` after the jar path to check the alternate policy. Both runs check the shared allowance, capacity, expiry, recovery after `Retry-After`, and login behavior during a Redis restart.
+
+The outage check signs in once on each replica before stopping Redis. It reads each session on both replicas, checks both health endpoints and expects 503 from both login endpoints. Both JVMs must accept a fresh login after Redis restarts. For fixed windows the check also shifts the hash deadline forward to simulate rollback without changing the host clock.
+
+### Capacity and scaling limits
+
+The two-replica check demonstrates quota sharing and rejection of a new key when all slots are occupied. At capacity, a stream of distinct emails can deny service to new accounts. Fixed windows release slots at the boundary. Token buckets reclaim only fully refilled entries. Redis eviction or loss of state can instead grant a fresh allowance prematurely.
+
+These checks do not measure throughput. Each in-memory limiter serializes all keys on one monitor, so unrelated requests can contend. Redis executes each Lua decision atomically on one shard. The fixed hash and the co-located token-bucket keys each concentrate their policy's traffic on one shard, which could become hot as replicas are added. Bounding the number of tracked keys limits state growth but establishes no latency or throughput guarantee.
 
 ## 3. Add AWS perimeter controls
 

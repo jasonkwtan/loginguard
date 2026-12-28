@@ -11,7 +11,7 @@ final class FixedWindowLoginLimiter implements LoginRateLimiter {
     private final int maxKeys;
     private final long windowMillis;
     private final Map<String, Integer> counts = new HashMap<>();
-    private long activeWindow;
+    private long activeWindow = Long.MIN_VALUE;
 
     FixedWindowLoginLimiter(Clock clock, int attempts, Duration window, int maxKeys) {
         windowMillis = window.toMillis();
@@ -27,14 +27,16 @@ final class FixedWindowLoginLimiter implements LoginRateLimiter {
     public synchronized long retryAfterSeconds(String key) {
         long now = clock.millis();
         long window = Math.floorDiv(now, windowMillis);
-        if (window != activeWindow) {
+        if (window > activeWindow) {
             counts.clear();
             activeWindow = window;
         }
 
         var count = counts.get(key);
         if (count != null ? count >= attempts : counts.size() >= maxKeys) {
-            return Math.ceilDiv(windowMillis - Math.floorMod(now, windowMillis), 1000L);
+            // A rollback can put the active boundary several windows ahead of now.
+            long remaining = windowMillis - Math.floorMod(now, windowMillis);
+            return Math.ceilDiv((activeWindow - window) * windowMillis + remaining, 1000L);
         }
         counts.put(key, count == null ? 1 : count + 1);
         return 0;

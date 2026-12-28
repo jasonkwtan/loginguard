@@ -4,26 +4,19 @@ local attempts = tonumber(ARGV[2])
 local window = tonumber(ARGV[3])
 local max_keys = tonumber(ARGV[4])
 
--- Use Redis time so both replicas agree on the same window boundary.
-local time = redis.call('TIME')
-local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
-local remaining = window - (now % window)
 local count = redis.call('HGET', key, account)
-
-if count then
-    if tonumber(count) >= attempts then
-        return remaining
-    end
-    redis.call('HINCRBY', key, account, 1)
-else
-    local size = redis.call('HLEN', key)
-    if size >= max_keys then
-        return remaining
-    end
-    redis.call('HSET', key, account, 1)
-    if size == 0 then
-        redis.call('PEXPIRE', key, remaining)
-    end
+local size = not count and redis.call('HLEN', key)
+if (count and tonumber(count) >= attempts) or (size and size >= max_keys) then
+    -- A clock rollback can leave the original expiry beyond the next boundary.
+    -- Zero means admission to Java, so round a live sub-millisecond TTL up.
+    local ttl = redis.call('PTTL', key)
+    return ttl == 0 and 1 or ttl
 end
 
+redis.call('HINCRBY', key, account, 1)
+if size == 0 then
+    local time = redis.call('TIME')
+    local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+    redis.call('PEXPIRE', key, window - (now % window))
+end
 return 0

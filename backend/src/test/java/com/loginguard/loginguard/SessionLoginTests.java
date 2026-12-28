@@ -120,7 +120,10 @@ class SessionLoginTests {
                             .statusCode())
                     .isEqualTo(401);
 
-            assertThat(send(client, login(cookie, "other-" + email, PASSWORD).header("X-CSRF-TOKEN", token))
+            assertThat(send(
+                                    client,
+                                    login(cookie, email.replace("session", "Session"), PASSWORD)
+                                            .header("X-CSRF-TOKEN", token))
                             .statusCode())
                     .isEqualTo(401);
 
@@ -133,7 +136,7 @@ class SessionLoginTests {
 
             when(loginRateLimitClock.millis())
                     .thenReturn(Instant.parse("2026-12-25T00:01:10.500Z").toEpochMilli());
-            assertThat(send(client, login(cookie, email, PASSWORD).header("X-CSRF-TOKEN", token))
+            assertThat(send(client, login(cookie, " " + email + " ", PASSWORD).header("X-CSRF-TOKEN", token))
                             .statusCode())
                     .isEqualTo(204);
         }

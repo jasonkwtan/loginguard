@@ -9,31 +9,36 @@ import java.util.TreeSet;
 
 final class TokenBucketLoginLimiter implements LoginRateLimiter {
     private final Clock clock;
-    private final int attempts;
+    private final int refillCreditsPerMillis;
     private final int maxKeys;
     private final long windowMillis;
-    private final long capacity;
+    private final long creditsPerToken;
+    private final long capacityCredits;
     private final Map<String, Bucket> buckets = new HashMap<>();
     private final TreeSet<Bucket> byFullTime =
             new TreeSet<>(Comparator.comparingLong(Bucket::fullAt).thenComparing(Bucket::key));
 
-    TokenBucketLoginLimiter(Clock clock, int attempts, Duration window, int maxKeys) {
+    TokenBucketLoginLimiter(Clock clock, int attemptsPerWindow, Duration window, int maxKeys) {
         windowMillis = window.toMillis();
-        capacity = capacity(attempts, windowMillis);
+        // Scale each token by the period in milliseconds to keep fractional refills exact.
+        creditsPerToken = windowMillis;
+        capacityCredits = capacityCredits(attemptsPerWindow, windowMillis);
         if (maxKeys < 1) {
             throw new IllegalArgumentException("Login rate limit requires positive key capacity");
         }
         this.clock = clock;
-        this.attempts = attempts;
+        this.refillCreditsPerMillis = attemptsPerWindow;
         this.maxKeys = maxKeys;
     }
 
-    static long capacity(int attempts, long windowMillis) {
-        // Keep integer credit arithmetic exact in both Java and Redis Lua.
-        if (attempts < 1 || windowMillis < 1 || windowMillis > (1L << 52) / attempts) {
+    static long capacityCredits(int attemptsPerWindow, long windowMillis) {
+        // Lua doubles represent all integers through 2^53. Capped refill products and
+        // balances fit in 2^52, leaving another 2^52 ms for the epoch timestamp
+        // when adding up to one period to compute fullAt and the Redis idle expiry.
+        if (attemptsPerWindow < 1 || windowMillis < 1 || windowMillis > (1L << 52) / attemptsPerWindow) {
             throw new IllegalArgumentException("Invalid token-bucket attempts or refill period");
         }
-        return attempts * windowMillis;
+        return attemptsPerWindow * windowMillis;
     }
 
     @Override
@@ -44,7 +49,7 @@ final class TokenBucketLoginLimiter implements LoginRateLimiter {
         }
 
         var bucket = buckets.get(key);
-        long credits = capacity;
+        long credits = capacityCredits;
         long chargedAt = now;
         if (bucket == null) {
             if (buckets.size() == maxKeys) {
@@ -53,17 +58,16 @@ final class TokenBucketLoginLimiter implements LoginRateLimiter {
         } else {
             chargedAt = Math.max(now, bucket.chargedAt());
             long elapsed = Math.min(windowMillis, chargedAt - bucket.chargedAt());
-            credits = bucket.credits() + Math.min(capacity - bucket.credits(), elapsed * attempts);
-            if (credits < windowMillis) {
-                long waitMillis = chargedAt - now + Math.ceilDiv(windowMillis - credits, attempts);
+            credits = bucket.credits() + Math.min(capacityCredits - bucket.credits(), elapsed * refillCreditsPerMillis);
+            if (credits < creditsPerToken) {
+                long waitMillis = chargedAt - now + Math.ceilDiv(creditsPerToken - credits, refillCreditsPerMillis);
                 return Math.ceilDiv(waitMillis, 1000L);
             }
             byFullTime.remove(bucket);
         }
 
-        // One token costs windowMillis credits, and each millisecond restores attempts credits.
-        long remaining = credits - windowMillis;
-        long fullAt = chargedAt + Math.ceilDiv(capacity - remaining, attempts);
+        long remaining = credits - creditsPerToken;
+        long fullAt = chargedAt + Math.ceilDiv(capacityCredits - remaining, refillCreditsPerMillis);
         var updated = new Bucket(key, remaining, chargedAt, fullAt);
         buckets.put(key, updated);
         byFullTime.add(updated);

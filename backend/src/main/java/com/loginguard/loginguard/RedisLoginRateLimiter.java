@@ -40,7 +40,7 @@ final class RedisLoginRateLimiter implements LoginRateLimiter {
         }
         this.redis = redis;
         if (algorithm == Algorithm.TOKEN_BUCKET) {
-            TokenBucketLoginLimiter.capacity(attempts, millis);
+            TokenBucketLoginLimiter.capacityCredits(attempts, millis);
             script = TOKEN_BUCKET;
             // Scope balances to their policy and keep both keys in one Redis Cluster hash slot.
             String prefix = "loginguard:login:{token-bucket:" + attempts + ":" + millis + ":" + maxKeys + "}";

@@ -37,7 +37,7 @@ def wait_until(probe, seconds):
         if result := probe():
             return result
         time.sleep(0.1)
-    raise AssertionError(f"Condition did not become true within {seconds} seconds")
+    raise AssertionError(f"Condition did not become true within {seconds} seconds for {probe.__qualname__}")
 
 
 def container(stack, image, port, *options, env=None, host_port=""):
@@ -86,8 +86,8 @@ class Browser:
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
         )
 
-    def request(self, path, body=None, headers=None):
-        request = urllib.request.Request(self.base + path, body, headers or {})
+    def request(self, path, body=None, headers=None, *, base=None):
+        request = urllib.request.Request((base or self.base) + path, body, headers or {})
         try:
             response = self.opener.open(request, timeout=5)
         except urllib.error.HTTPError as error:
@@ -146,6 +146,17 @@ def assert_limit(algorithm, mode, bases, redis):
         assert 0 < int(redis("PTTL", key)) <= WINDOW * 1000
         if fixed:
             assert int(expiry) > 0 and redis("PEXPIRETIME", key) == expiry
+            # Model a rollback by placing the original deadline two windows ahead.
+            # Bracket the HTTP decision with Redis TTL readings, then restore expiry.
+            assert redis("PEXPIREAT", key, str(int(expiry) + 2 * WINDOW * 1000)) == "1"
+            for login in (logins[0], third_login):
+                before = int(redis("PTTL", key))
+                status, headers, _ = login()
+                after = int(redis("PTTL", key))
+                assert status == 429, status
+                delay = int(headers["Retry-After"])
+                assert (after + 999) // 1000 <= delay <= (before + 999) // 1000, (before, delay, after)
+            assert redis("PEXPIREAT", key, expiry) == "1"
             wait_until(lambda: redis("EXISTS", key) == "0", WINDOW + 2)
         else:
             assert redis("ZCARD", BUCKET_EXPIRY) == "2"
@@ -200,6 +211,13 @@ def main(jar, algorithm):
         def redis(*args):
             return command("docker", "exec", redis_id, "redis-cli", "--raw", *args)
 
+        def redis_ready():
+            try:
+                return redis("PING") == "PONG"
+            except subprocess.CalledProcessError:
+                return False
+
+        wait_until(redis_ready, 15)
         for mode in ("memory", "redis"):
             with contextlib.ExitStack() as apps:
                 bases = [start_app(apps, jar, Path(directory), mode, replica, env) for replica in (1, 2)]
@@ -209,16 +227,34 @@ def main(jar, algorithm):
                     keys = (FIXED_KEY,) if algorithm == "fixed-window" else (BUCKET_KEY, BUCKET_EXPIRY)
                     wait_until(lambda: redis("EXISTS", *keys) == "0", WINDOW + 2)
                     print("redis: state expired after idle time", flush=True)
+                    # The first recovery login can consume the only refilled token.
+                    other = Browser(bases[1])
+                    status = other.prepare_login(EMAIL, password)()[0]
+                    assert status == 204, (other.base, status)
                     command("docker", "stop", "-t", "1", redis_id)
                     for base in bases:
                         fresh = Browser(base)
-                        assert fresh.request("/api/health")[0] == 200
-                        assert fresh.prepare_login(EMAIL, password)()[0] == 503
-                    assert browser.request("/api/account")[0] == 200
+                        health = fresh.request("/api/health")[0]
+                        assert health == 200, (base, health)
+                        status = fresh.prepare_login(EMAIL, password)()[0]
+                        assert status == 503, (base, status)
+                        for session in (browser, other):
+                            status, _, payload = session.request("/api/account", base=base)
+                            assert status == 200, (session.base, base, status)
+                            assert json.loads(payload)["email"] == EMAIL
                     command("docker", "start", redis_id)
-                    login = Browser(bases[1])
-                    wait_until(lambda: login.prepare_login(EMAIL, password)()[0] == 204, 15)
-                    print("redis: 503 on both replicas during outage, health and session intact, login recovered")
+                    wait_until(redis_ready, 15)
+                    for base in bases:
+                        login = Browser(base).prepare_login(EMAIL, password)
+
+                        def recovered():
+                            status = login()[0]
+                            assert status in (204, 503), (base, status)
+                            return status == 204
+
+                        wait_until(recovered, 15)
+                    print("redis: both replicas healthy, both sessions readable on each, "
+                          "new logins returned 503 then recovered on both")
 
 
 if __name__ == "__main__":
