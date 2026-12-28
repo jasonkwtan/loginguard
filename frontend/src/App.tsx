@@ -1,7 +1,20 @@
 import { useEffect, useState } from 'react'
+import {
+  Link,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useSearchParams,
+} from 'react-router'
 import AccountPanel from './AccountPanel'
+import { useAuth } from './authContext'
+import { AuthProvider } from './AuthProvider'
+import LabAdmin from './LabAdmin'
+import SignInPanel from './SignInPanel'
 import './App.css'
-import { isApplicationPath } from './applicationRoutes'
+import { applicationPath, returnDestination } from './applicationRoutes'
 
 function Landing() {
   const [backendStatus, setBackendStatus] = useState('Checking…')
@@ -55,7 +68,7 @@ function Landing() {
           <div className="lock-illustration" aria-hidden="true">
             <span className="lock" />
           </div>
-          <AccountPanel page="sign-in" />
+          <SignInRoute />
         </div>
       </section>
 
@@ -86,27 +99,120 @@ function Landing() {
   )
 }
 
-export default function App() {
-  const path = window.location.pathname
-  if (!isApplicationPath(path)) return <Landing />
+function SessionStatus() {
+  const { account, refreshAccount } = useAuth()
+  if (account.status === 'loading')
+    return <output>Checking your session…</output>
 
-  const admin = path === '/app/admin'
+  return (
+    <>
+      <p role="alert">Could not check your session.</p>
+      <button type="button" onClick={() => void refreshAccount()}>
+        Try again
+      </button>
+    </>
+  )
+}
+
+function SignInRoute() {
+  const { account } = useAuth()
+  const [search] = useSearchParams()
+
+  if (account.status === 'signed-in') {
+    return <Navigate to={returnDestination(search)} replace />
+  }
+  if (account.status === 'signed-out') {
+    return <SignInPanel signupEnabled={account.signupEnabled} />
+  }
+  return <SessionStatus />
+}
+
+function RequireSession() {
+  const { account } = useAuth()
+  const { pathname, search } = useLocation()
+
+  if (account.status === 'signed-out') {
+    const query = new URLSearchParams({ returnTo: pathname + search })
+    return <Navigate to={{ pathname: '/', search: query.toString() }} replace />
+  }
+  if (account.status === 'signed-in') return <Outlet />
+
+  return (
+    <main className="shell">
+      <SessionStatus />
+    </main>
+  )
+}
+
+function RequireLabAdmin() {
+  const { account } = useAuth()
+
+  if (account.status === 'signed-in' && account.labAdmin) return <Outlet />
+  return <h1>Lab administration is unavailable.</h1>
+}
+
+function ApplicationLayout() {
+  const { account } = useAuth()
+  if (account.status !== 'signed-in') return null
+
   return (
     <main className="shell">
       <header className="shell-header">
-        <a className="wordmark" href="/app">
+        <Link className="wordmark" to={applicationPath}>
           LoginGuard
-        </a>
+        </Link>
+        {account.labAdmin && <Link to="/app/admin">Lab administration</Link>}
       </header>
       <section className="intro">
         <div className="intro-copy">
-          <h1>{admin ? 'Lab administration' : 'Your application'}</h1>
-          {!admin && <p>This workspace uses LoginGuard to sign you in.</p>}
+          <Outlet />
         </div>
         <div className="sign-in-panel">
-          <AccountPanel page={admin ? 'admin' : 'application'} />
+          <AccountPanel email={account.email} />
         </div>
       </section>
     </main>
+  )
+}
+
+function ApplicationHome() {
+  return (
+    <>
+      <h1>Your application</h1>
+      <p>This workspace uses LoginGuard to sign you in.</p>
+    </>
+  )
+}
+
+function LabAdminPage() {
+  const { refreshAccount } = useAuth()
+  return (
+    <>
+      <h1>Lab administration</h1>
+      <LabAdmin onSessionEnded={() => void refreshAccount()} />
+    </>
+  )
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route element={<RequireSession />}>
+          <Route
+            path={applicationPath}
+            caseSensitive
+            element={<ApplicationLayout />}
+          >
+            <Route element={<RequireLabAdmin />}>
+              <Route path="admin/*" element={<LabAdminPage />} />
+            </Route>
+            <Route path="*" element={<ApplicationHome />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </AuthProvider>
   )
 }

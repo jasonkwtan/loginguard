@@ -97,7 +97,7 @@ test('an owner can revoke another browser session', async ({
     await expect(
       page.getByRole('button', { name: 'Revoke session', exact: true }),
     ).toHaveCount(0)
-    await other.reload()
+    await other.getByRole('button', { name: 'View sessions' }).click()
     await expect(other.getByRole('button', { name: 'Sign in' })).toBeVisible()
     await expect(page.getByText(email, { exact: true })).toBeVisible()
   } finally {
@@ -118,6 +118,7 @@ test('a signed-out visitor returns to the protected path and query', async ({
   expect(new URL(page.url()).searchParams.get('returnTo')).toBe(
     '/app/reports?period=week',
   )
+  await page.reload()
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()

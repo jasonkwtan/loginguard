@@ -82,7 +82,7 @@ export default function LabAdmin({
 
   return (
     <section aria-labelledby="lab-users">
-      <h3 id="lab-users">Users</h3>
+      <h2 id="lab-users">Users</h2>
       <button disabled={busy} onClick={() => void run(loadUsers)}>
         Load users
       </button>

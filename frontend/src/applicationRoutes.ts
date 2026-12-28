@@ -1,9 +1,9 @@
-export function isApplicationPath(path: string) {
-  return path === '/app' || path.startsWith('/app/')
-}
+import { matchPath } from 'react-router'
 
-export function returnDestination(search: string) {
-  const target = new URLSearchParams(search).get('returnTo')
+export const applicationPath = '/app'
+
+export function returnDestination(search: URLSearchParams) {
+  const target = search.get('returnTo')
   if (
     !target ||
     !target.startsWith('/') ||
@@ -11,15 +11,20 @@ export function returnDestination(search: string) {
     target.includes('\\') ||
     Array.from(target).some((character) => character.charCodeAt(0) < 32)
   ) {
-    return '/app'
+    return applicationPath
   }
 
-  const destination = new URL(target, window.location.origin)
+  // A fixed origin lets us parse and normalize root-relative URLs before routing.
+  const origin = 'https://return.invalid'
+  const destination = new URL(target, origin)
   if (
-    destination.origin !== window.location.origin ||
-    !isApplicationPath(destination.pathname)
+    destination.origin !== origin ||
+    !matchPath(
+      { path: `${applicationPath}/*`, caseSensitive: true },
+      destination.pathname,
+    )
   ) {
-    return '/app'
+    return applicationPath
   }
   return destination.pathname + destination.search
 }

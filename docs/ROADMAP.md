@@ -26,7 +26,7 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Shared login rate limit verified locally.** In the [two-instance exercise](API-PROTECTION.md#2-repeat-across-two-local-instances), independent memory stores admitted six attempts and a shared Redis store admitted three across the same two replicas with each policy. The test verified expiry, shared capacity, 503 on both login endpoints during an outage, continued health and session access, and successful sign-in after Redis restarted. Maven verification, production-profile checks, frontend verification and all six Chromium checks passed.
 
-**Application slice verified locally.** The browser enters `/app` after sign-in and restores protected paths and queries. The opt-in [lab admin area](#lab-admin-area) can list users, revoke selected sessions, and delete disposable accounts. PostgreSQL-backed HTTP tests and Chromium verify denial and revocation, and production-profile HTTP tests verify the lab API is disabled.
+**Application slice verified locally.** React Router sends the browser to `/app` after sign-in and restores validated protected paths and queries. A session provider feeds the signed-in route guard and the separate lab admin guard. The opt-in [lab admin area](#lab-admin-area) can list users, revoke selected sessions, and delete disposable accounts. PostgreSQL-backed HTTP tests and Chromium verify denial and revocation, and production-profile HTTP tests verify the lab API is disabled.
 
 **Next task.** Start milestone 3 by packaging the Sessions + Rate limiting preset as a runnable ZIP and verifying it from a clean extraction.
 

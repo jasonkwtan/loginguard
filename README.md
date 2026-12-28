@@ -94,6 +94,10 @@ The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{ha
 
 Sign-in opens `/app`, an example application that reads its signed-in account from Spring. Opening a protected `/app` route while signed out preserves its path and query through sign-in. Session management and sign-out are available from the application page.
 
+React Router matches the application routes and redirects signed-out visitors to sign-in with a validated return path and query. The session provider reads `/api/account` on startup and after sign-in or a rejected protected read. Applications can wire the same API into their own page components and route guards. The lab uses a separate UI guard under `/app/admin`. Spring Security still enforces session and lab permissions on API requests.
+
+When serving the React build, configure the host to serve the SPA entry for browser routes such as `/app/reports`, and forward `/api/` to Spring. The local Vite setup already handles both.
+
 For lab administration, use an isolated, disposable database. Create an admin account and any test accounts through the existing demo provisioning or sign-up flow. Find the admin's UUID in `users.id`. To allow deletion of a specific test account, set that row's `disposable` flag to `true` in the test database. New accounts start with the flag set to `false`.
 
 Restart the local backend with `lab-admin` active and `LOGINGUARD_LAB_ADMIN_ID` set to the admin UUID. Open `/app/admin` and sign in. The lab grants the admin role to the configured account at login and checks that account against the configured UUID on subsequent admin requests. The admin can list users, inspect and revoke individual sessions, and delete explicitly marked test accounts. Deletion also removes the account's stored sessions. Default and production profiles disable the lab API and admin role.
