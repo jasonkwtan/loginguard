@@ -436,6 +436,22 @@ class SessionLoginTests {
         return sessionCookie(response);
     }
 
+    @Test
+    void labAdministrationIsUnavailableWithoutTheLabProfile() throws Exception {
+        try (var client = HttpClient.newHttpClient()) {
+            var cookie = signIn(client, email);
+            var path = "/api/lab/admin/users";
+            assertThat(send(client, request(path).GET()).statusCode()).isEqualTo(403);
+            assertThat(send(
+                                    client,
+                                    request(path)
+                                            .header("Cookie", cookie.toString())
+                                            .GET())
+                            .statusCode())
+                    .isEqualTo(403);
+        }
+    }
+
     private HttpRequest.Builder revoke(HttpCookie cookie, String handle) {
         return request("/api/sessions/" + handle)
                 .header("Cookie", cookie.toString())

@@ -1,0 +1,80 @@
+package com.loginguard.loginguard;
+
+import jakarta.servlet.http.HttpSession;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Profile("lab-admin & !prod")
+class LabAdminService {
+    private static final Logger LOG = LoggerFactory.getLogger(LabAdminService.class);
+
+    private final JdbcClient jdbc;
+    private final SessionService sessions;
+    private final UUID adminId;
+
+    LabAdminService(JdbcClient jdbc, SessionService sessions, @Value("${loginguard.lab.admin-id}") UUID adminId) {
+        this.jdbc = jdbc;
+        this.sessions = sessions;
+        this.adminId = adminId;
+    }
+
+    record LabUser(UUID id, String email, boolean disposable) {}
+
+    boolean isAdmin(UUID id) {
+        return adminId.equals(id);
+    }
+
+    boolean hasAccess(Authentication authentication) {
+        return authentication.getAuthorities().stream()
+                        .anyMatch(authority -> authority.getAuthority().equals("ROLE_LAB_ADMIN"))
+                && email(adminId).filter(authentication.getName()::equals).isPresent();
+    }
+
+    List<LabUser> users() {
+        return jdbc.sql("SELECT id, email, disposable FROM users ORDER BY email")
+                .query((row, index) -> {
+                    var id = row.getObject("id", UUID.class);
+                    return new LabUser(id, row.getString("email"), row.getBoolean("disposable") && !isAdmin(id));
+                })
+                .list();
+    }
+
+    Optional<List<SessionService.SessionView>> sessions(UUID id, HttpSession current) {
+        return email(id).map(owner -> sessions.sessions(owner, current));
+    }
+
+    @Transactional
+    boolean revoke(UUID id, String handle, HttpSession current) {
+        var revoked = email(id)
+                .filter(owner -> sessions.revoke(owner, handle, current))
+                .isPresent();
+        LOG.info("Lab admin {} revocation target={} applied={}", adminId, id, revoked);
+        return revoked;
+    }
+
+    @Transactional
+    boolean delete(UUID id) {
+        var deleted = jdbc.sql("""
+                        DELETE FROM users WHERE id = :id AND disposable AND id <> :admin
+                        """).param("id", id).param("admin", adminId).update() == 1;
+        LOG.info("Lab admin {} deletion target={} applied={}", adminId, id, deleted);
+        return deleted;
+    }
+
+    private Optional<String> email(UUID id) {
+        return jdbc.sql("SELECT email FROM users WHERE id = :id")
+                .param("id", id)
+                .query(String.class)
+                .optional();
+    }
+}

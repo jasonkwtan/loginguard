@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.userdetails.User;
@@ -37,6 +39,7 @@ class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             Optional<SignupController> signup,
+            Optional<LabAdminService> labAdmin,
             @Value("${loginguard.session.max-age}") Duration maxAge,
             LoginRateLimiter loginLimiter) {
         if (signup.isPresent()) {
@@ -47,25 +50,34 @@ class SecurityConfiguration {
         var revoke = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.DELETE, "/api/sessions/{handle}");
         var loginRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, LOGIN_PATH);
         var logoutRequest = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/logout");
-        return http.authorizeHttpRequests(authorize -> authorize
-                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/csrf")
-                        .permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/signup")
-                        .anonymous()
-                        .requestMatchers(loginRequest)
-                        .permitAll()
-                        .requestMatchers(account)
-                        .authenticated()
-                        .requestMatchers(sessions, revoke)
-                        .authenticated()
-                        .anyRequest()
-                        .denyAll())
-                .exceptionHandling(exceptions ->
-                        exceptions.authenticationEntryPoint((request, response, failure) -> response.setStatus(
-                                (account.matches(request) || sessions.matches(request) || revoke.matches(request)
-                                                ? HttpStatus.UNAUTHORIZED
-                                                : HttpStatus.FORBIDDEN)
-                                        .value())))
+        var admin = PathPatternRequestMatcher.withDefaults().matcher("/api/lab/admin/**");
+        return http.authorizeHttpRequests(authorize -> {
+                    labAdmin.ifPresent(service -> authorize
+                            .requestMatchers(admin)
+                            .access((authentication, context) ->
+                                    new AuthorizationDecision(service.hasAccess(authentication.get()))));
+                    authorize
+                            .requestMatchers(HttpMethod.GET, "/api/health", "/api/csrf")
+                            .permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/signup")
+                            .anonymous()
+                            .requestMatchers(loginRequest)
+                            .permitAll()
+                            .requestMatchers(account)
+                            .authenticated()
+                            .requestMatchers(sessions, revoke)
+                            .authenticated()
+                            .anyRequest()
+                            .denyAll();
+                })
+                .exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(
+                        (request, response, failure) -> response.setStatus((account.matches(request)
+                                                || sessions.matches(request)
+                                                || revoke.matches(request)
+                                                || (labAdmin.isPresent() && admin.matches(request))
+                                        ? HttpStatus.UNAUTHORIZED
+                                        : HttpStatus.FORBIDDEN)
+                                .value())))
                 .formLogin(login -> login.loginPage(LOGIN_PATH)
                         .loginProcessingUrl(LOGIN_PATH)
                         .usernameParameter(LOGIN_USERNAME_PARAMETER)
@@ -118,13 +130,19 @@ class SecurityConfiguration {
     }
 
     @Bean
-    UserDetailsService userDetailsService(JdbcClient jdbc) {
-        return email -> jdbc.sql("SELECT email, password_hash FROM users WHERE email = :email")
+    UserDetailsService userDetailsService(JdbcClient jdbc, Optional<LabAdminService> labAdmin) {
+        return email -> jdbc.sql("SELECT id, email, password_hash FROM users WHERE email = :email")
                 .param("email", email)
-                .query((row, index) -> User.withUsername(row.getString("email"))
-                        .password(row.getString("password_hash"))
-                        .roles("USER")
-                        .build())
+                .query((row, index) -> {
+                    var id = row.getObject("id", UUID.class);
+                    return User.withUsername(row.getString("email"))
+                            .password(row.getString("password_hash"))
+                            .roles(
+                                    labAdmin.filter(admin -> admin.isAdmin(id)).isPresent()
+                                            ? new String[] {"USER", "LAB_ADMIN"}
+                                            : new String[] {"USER"})
+                            .build();
+                })
                 .optional()
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
     }

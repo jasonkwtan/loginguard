@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import AccountPanel from './AccountPanel'
 import './App.css'
+import { isApplicationPath } from './applicationRoutes'
 
-function App() {
+function Landing() {
   const [backendStatus, setBackendStatus] = useState('Checking…')
 
   useEffect(() => {
@@ -54,7 +55,7 @@ function App() {
           <div className="lock-illustration" aria-hidden="true">
             <span className="lock" />
           </div>
-          <AccountPanel />
+          <AccountPanel page="sign-in" />
         </div>
       </section>
 
@@ -85,4 +86,27 @@ function App() {
   )
 }
 
-export default App
+export default function App() {
+  const path = window.location.pathname
+  if (!isApplicationPath(path)) return <Landing />
+
+  const admin = path === '/app/admin'
+  return (
+    <main className="shell">
+      <header className="shell-header">
+        <a className="wordmark" href="/app">
+          LoginGuard
+        </a>
+      </header>
+      <section className="intro">
+        <div className="intro-copy">
+          <h1>{admin ? 'Lab administration' : 'Your application'}</h1>
+          {!admin && <p>This workspace uses LoginGuard to sign you in.</p>}
+        </div>
+        <div className="sign-in-panel">
+          <AccountPanel page={admin ? 'admin' : 'application'} />
+        </div>
+      </section>
+    </main>
+  )
+}

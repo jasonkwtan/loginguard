@@ -90,6 +90,16 @@ After signing in, select **View sessions** to see your active sessions, includin
 
 The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{handle}`. Handles are opaque display identifiers. The server returns 404 for unknown and other users' handles.
 
+## Golden-path application and lab administration
+
+Sign-in opens `/app`, an example application that reads its signed-in account from Spring. Opening a protected `/app` route while signed out preserves its path and query through sign-in. Session management and sign-out are available from the application page.
+
+For lab administration, use an isolated, disposable database. Create an admin account and any test accounts through the existing demo provisioning or sign-up flow. Find the admin's UUID in `users.id`. To allow deletion of a specific test account, set that row's `disposable` flag to `true` in the test database. New accounts start with the flag set to `false`.
+
+Restart the local backend with `lab-admin` active and `LOGINGUARD_LAB_ADMIN_ID` set to the admin UUID. Open `/app/admin` and sign in. The lab grants the admin role to the configured account at login and checks that account against the configured UUID on subsequent admin requests. The admin can list users, inspect and revoke individual sessions, and delete explicitly marked test accounts. Deletion also removes the account's stored sessions. Default and production profiles disable the lab API and admin role.
+
+To include the lab browser test, set `LOGINGUARD_LAB_ADMIN_ID` to a fresh UUID before running the browser command below. This opt-in test requires `psql` on `PATH` and updates only its generated demo and test account rows. Run it only against a disposable database.
+
 ## Development
 
 Run checks from the repository root. For routine backend changes, start local PostgreSQL and run Maven verification:

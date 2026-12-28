@@ -26,11 +26,13 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Shared login rate limit verified locally.** In the [two-instance exercise](API-PROTECTION.md#2-repeat-across-two-local-instances), independent memory stores admitted six attempts and a shared Redis store admitted three across the same two replicas with each policy. The test verified expiry, shared capacity, 503 on both login endpoints during an outage, continued health and session access, and successful sign-in after Redis restarted. Maven verification, production-profile checks, frontend verification and all six Chromium checks passed.
 
+**Application slice verified locally.** The browser enters `/app` after sign-in and restores protected paths and queries. The opt-in [lab admin area](#lab-admin-area) can list users, revoke selected sessions, and delete disposable accounts. PostgreSQL-backed HTTP tests and Chromium verify denial and revocation, and production-profile HTTP tests verify the lab API is disabled.
+
 **Next task.** Start milestone 3 by packaging the Sessions + Rate limiting preset as a runnable ZIP and verifying it from a clean extraction.
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
-**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [lab admin area](#lab-admin-area) is a separate follow-up.
+**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [lab admin area](#lab-admin-area) belongs to the lab.
 
 **Maintaining the handoff.** When resuming milestone work, compare this handoff with the working tree and recent checks. When work changes the milestone status, record the observed result, the check or decision that supports it, and the next unfinished step here. Keep setup commands in the README and link detailed decisions or experiments from the relevant milestone.
 
@@ -47,7 +49,7 @@ The platform maintains templates, supported combinations and overrides, tested d
 
 ## First public release
 
-Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Prove integration in an existing consumer before release. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the [lab admin area](#lab-admin-area), the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
+Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Prove integration in an existing consumer before release. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
 
 ## Starter integration
 
@@ -59,9 +61,9 @@ The adopting team keeps its React routes, navigation, and branding. Add the star
 
 ## Lab admin area
 
-Give the LoginGuard lab a minimal sign-in screen and a protected placeholder with **Sign out**. Move the project overview and operational details to the repository documentation. The lab owns the admin area, with a separate sign-in entry and the same Spring authentication system. Reserve the user directory and session administration screens for admins. Keep these screens and their APIs out of the distributed starter.
+The lab's `/app/admin` route uses the same sign-in flow as `/app`. Its API is active only with the explicit `lab-admin` profile when `prod` is inactive. The server derives the lab role from a configured account UUID. [Local setup](../README.md#golden-path-application-and-lab-administration).
 
-Admins can find users, view a selected user's active sessions, revoke a specific session, and delete accounts explicitly marked as dummy data. Enforce the admin role and dummy-account restriction on the server. Keep privileged writes CSRF-protected, invalidate a deleted dummy account's sessions, and audit the acting admin, target, and outcome. Verify access with anonymous, regular-user, and admin identities. Check that selective revocation ends only the selected session, and that deleting a dummy account ends all its sessions and prevents sign-in with its old credentials.
+Admins can list users, view a selected user's active sessions, revoke a specific session, and delete accounts explicitly marked as disposable. Privileged writes require CSRF protection, and deletion cascades to the account's stored sessions. The backend logs the configured acting admin UUID, target UUID, and action result. Keep these screens and APIs out of the distributed starter.
 
 ## Golden paths
 
@@ -123,8 +125,8 @@ Authentication establishes who is calling. Authorization decides whether that ca
 | Anonymous caller reads a private account | 401. Browser navigation may separately initiate sign-in. |
 | Owner lists their sessions or revokes one with a valid CSRF token | List only their own entries. After revocation the next protected request with that session gets 401. Use opaque display handles. |
 | Another signed-in user requests or revokes that session | Return the same 404 as an unknown handle. Verify the owner's session still works. |
-| Anonymous caller or regular user calls a lab admin API (follow-up) | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
-| Lab admin lists a user's sessions, revokes one, or deletes a dummy account (follow-up) | Scope the action to the selected user. Require a valid CSRF token for writes. Only explicitly marked dummy accounts can be deleted. |
+| Anonymous caller or regular user calls an enabled lab admin API | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
+| Lab admin lists a user's sessions, revokes one, or deletes a dummy account | Scope the action to the selected user. Require a valid CSRF token for writes. Only explicitly marked dummy accounts can be deleted. |
 | Ordinary user reads the restricted audit view (follow-up) | 403. An explicitly authorized audit reader can read redacted entries. This role grants no cross-account revocation. |
 | API client has a valid token with read scope (JWT follow-up) | Read succeeds. A write requiring a different scope gets 403. Ownership rules still apply to user-owned records. |
 | A role is removed (role-based access follow-up) | Document and test when the change takes effect for stored sessions and already-issued tokens. Record the maximum stale-permission interval for the chosen configuration. |

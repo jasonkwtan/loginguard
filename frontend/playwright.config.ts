@@ -19,7 +19,9 @@ export default defineConfig({
       command: '../backend/mvnw -f ../backend/pom.xml spring-boot:run',
       env: {
         SERVER_ADDRESS: '127.0.0.1',
-        SPRING_PROFILES_ACTIVE: 'local-demo',
+        SPRING_PROFILES_ACTIVE: process.env.LOGINGUARD_LAB_ADMIN_ID
+          ? 'local-demo,lab-admin'
+          : 'local-demo',
         LOGINGUARD_DEMO_EMAIL: email,
         LOGINGUARD_DEMO_PASSWORD: password,
       },

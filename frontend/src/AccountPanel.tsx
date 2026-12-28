@@ -1,9 +1,12 @@
 import { type FormEvent, useEffect, useState } from 'react'
+import LabAdmin from './LabAdmin'
+import { requestWithCsrf } from './requests'
+import { returnDestination } from './applicationRoutes'
 
 type Account =
   | { status: 'loading' | 'unavailable' }
   | { status: 'signed-out'; signupEnabled: boolean }
-  | { status: 'signed-in'; email: string }
+  | { status: 'signed-in'; email: string; labAdmin: boolean }
 
 async function readAccount(signal?: AbortSignal): Promise<Account> {
   const response = await fetch('/api/account', { signal })
@@ -21,37 +24,13 @@ async function readAccount(signal?: AbortSignal): Promise<Account> {
     'email' in account &&
     typeof account.email === 'string'
   ) {
-    return { status: 'signed-in', email: account.email }
+    return {
+      status: 'signed-in',
+      email: account.email,
+      labAdmin: 'labAdmin' in account && account.labAdmin === true,
+    }
   }
   return { status: 'unavailable' }
-}
-
-async function requestWithCsrf(
-  path: string,
-  {
-    method = 'POST',
-    body,
-  }: { method?: 'POST' | 'DELETE'; body?: URLSearchParams } = {},
-) {
-  const response = await fetch('/api/csrf')
-  if (!response.ok) throw new Error('Could not start a secure request')
-
-  const csrf: unknown = await response.json()
-  if (
-    typeof csrf !== 'object' ||
-    csrf === null ||
-    !('headerName' in csrf) ||
-    typeof csrf.headerName !== 'string' ||
-    !('token' in csrf) ||
-    typeof csrf.token !== 'string'
-  ) {
-    throw new Error('Invalid CSRF response')
-  }
-  return fetch(path, {
-    method,
-    headers: { [csrf.headerName]: csrf.token },
-    body,
-  })
 }
 
 type Session = {
@@ -190,7 +169,11 @@ function SessionManager({
   )
 }
 
-export default function AccountPanel() {
+export default function AccountPanel({
+  page,
+}: {
+  page?: 'sign-in' | 'application' | 'admin'
+}) {
   const [account, setAccount] = useState<Account>({ status: 'loading' })
   const [signup, setSignup] = useState(false)
   const [notice, setNotice] = useState('')
@@ -206,6 +189,15 @@ export default function AccountPanel() {
       })
     return () => controller.abort()
   }, [])
+
+  useEffect(() => {
+    if (page === 'sign-in' && account.status === 'signed-in') {
+      window.location.replace(returnDestination(window.location.search))
+    } else if (page && page !== 'sign-in' && account.status === 'signed-out') {
+      const returnTo = window.location.pathname + window.location.search
+      window.location.replace('/?' + new URLSearchParams({ returnTo }))
+    }
+  }, [account.status, page])
 
   async function refreshAccount() {
     setAccount({ status: 'loading' })
@@ -263,7 +255,9 @@ export default function AccountPanel() {
             : 'Try again shortly.'
         setError(`Too many sign-in attempts. ${retry}`)
       } else if (response.status === 204) {
-        await refreshAccount()
+        if (page === 'sign-in')
+          window.location.replace(returnDestination(window.location.search))
+        else await refreshAccount()
       } else {
         setError(failure)
       }
@@ -279,7 +273,9 @@ export default function AccountPanel() {
     setError('')
     try {
       const response = await requestWithCsrf('/api/logout')
-      if (response.status === 204) {
+      if (response.status === 204 && page && page !== 'sign-in') {
+        window.location.replace('/')
+      } else if (response.status === 204) {
         setAccount({
           status: 'signed-out',
           signupEnabled: response.headers.get('Signup-Enabled') === 'true',
@@ -297,7 +293,9 @@ export default function AccountPanel() {
   return (
     <section className="account" aria-labelledby="account-title">
       <h2 id="account-title">
-        {account.status === 'signed-out'
+        {account.status === 'signed-out' &&
+        (!page || page === 'sign-in') &&
+        (!page || page === 'sign-in')
           ? signup
             ? 'Create account'
             : 'Sign in'
@@ -310,9 +308,20 @@ export default function AccountPanel() {
           <button onClick={() => void refreshAccount()}>Try again</button>
         </>
       )}
-      {account.status === 'signed-in' && (
+      {account.status === 'signed-in' && page !== 'sign-in' && (
         <>
           <p className="account-email">{account.email}</p>
+          {page === 'application' && account.labAdmin && (
+            <p>
+              <a href="/app/admin">Lab administration</a>
+            </p>
+          )}
+          {page === 'admin' &&
+            (account.labAdmin ? (
+              <LabAdmin onSessionEnded={() => void refreshAccount()} />
+            ) : (
+              <p>Lab administration is unavailable.</p>
+            ))}
           <SessionManager
             onSessionEnded={() => void refreshAccount()}
             onSignOut={() => void signOut()}
@@ -320,9 +329,9 @@ export default function AccountPanel() {
           />
         </>
       )}
-      {account.status === 'signed-out' && (
+      {account.status === 'signed-out' && (!page || page === 'sign-in') && (
         <form onSubmit={(event) => void submitCredentials(event)}>
-          {notice && <p role="status">{notice}</p>}
+          {notice && <output>{notice}</output>}
           <label>
             Email
             <input

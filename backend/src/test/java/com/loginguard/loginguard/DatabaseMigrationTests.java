@@ -22,6 +22,10 @@ class DatabaseMigrationTests {
         assertThat(jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'",
                         Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(5);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'disposable'",
+                        String.class))
+                .isEqualTo("false");
     }
 }
