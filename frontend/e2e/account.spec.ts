@@ -21,6 +21,7 @@ test('a demo user can sign in, reload their account, and sign out', async ({
 
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL('/app')
   await expect(
     page.getByRole('region', { name: 'Your account' }),
   ).toContainText(email)
@@ -96,10 +97,30 @@ test('an owner can revoke another browser session', async ({
     await expect(
       page.getByRole('button', { name: 'Revoke session', exact: true }),
     ).toHaveCount(0)
-    await other.reload()
+    await other.getByRole('button', { name: 'View sessions' }).click()
     await expect(other.getByRole('button', { name: 'Sign in' })).toBeVisible()
     await expect(page.getByText(email, { exact: true })).toBeVisible()
   } finally {
     await other.close()
   }
+})
+
+test('a signed-out visitor returns to the protected path and query', async ({
+  page,
+}) => {
+  const email = process.env.LOGINGUARD_E2E_EMAIL
+  const password = process.env.LOGINGUARD_E2E_PASSWORD
+  if (!email || !password) throw new Error('Missing browser test credentials')
+
+  expect((await page.request.get('/api/account')).status()).toBe(401)
+  await page.goto('/app/reports?period=week')
+  await expect(page.getByLabel('Email')).toBeVisible()
+  expect(new URL(page.url()).searchParams.get('returnTo')).toBe(
+    '/app/reports?period=week',
+  )
+  await page.reload()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page).toHaveURL('/app/reports?period=week')
 })

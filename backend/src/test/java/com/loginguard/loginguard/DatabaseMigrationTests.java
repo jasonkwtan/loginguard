@@ -23,5 +23,9 @@ class DatabaseMigrationTests {
                         "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'",
                         Integer.class))
                 .isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '4' AND success = true",
+                        Integer.class))
+                .isEqualTo(1);
     }
 }

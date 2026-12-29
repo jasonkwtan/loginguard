@@ -1,11 +1,20 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
 import App from './App'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 test('exposes the introduction and topics as named regions in the main landmark', () => {
-  render(<App />)
+  vi.stubGlobal('fetch', () => new Promise<Response>(() => undefined))
+  render(
+    <MemoryRouter>
+      <App />
+    </MemoryRouter>,
+  )
 
   const main = within(screen.getByRole('main'))
   const intro = main.getByRole('region', {

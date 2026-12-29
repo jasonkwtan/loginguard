@@ -26,11 +26,13 @@ Use this roadmap as the source of truth for scope, sequencing, decisions and the
 
 **Shared login rate limit verified locally.** In the [two-instance exercise](API-PROTECTION.md#2-repeat-across-two-local-instances), independent memory stores admitted six attempts and a shared Redis store admitted three across the same two replicas with each policy. The test verified expiry, shared capacity, 503 on both login endpoints during an outage, continued health and session access, and successful sign-in after Redis restarted. Maven verification, production-profile checks, frontend verification and all six Chromium checks passed.
 
+**Application slice verified locally.** React Router sends the browser to `/app` after sign-in and restores validated protected paths and queries. A session provider feeds the signed-in route guard and the separate account admin guard. The opt-in [admin area](#account-administration) can list starter-managed users, revoke selected sessions, and delete accounts. PostgreSQL-backed HTTP tests verify production deletion with explicit opt-in, default denial, and revocation. Chromium exercises the administration flow.
+
 **Next task.** Start milestone 3 by packaging the Sessions + Rate limiting preset as a runnable ZIP and verifying it from a clean extraction.
 
 **Release decision.** The [first public release](#first-public-release) ships one preset in one AWS region. Fast ZIP downloads, effective download rate limiting, and a verified starter upgrade and rollback are release gates.
 
-**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [lab admin area](#lab-admin-area) is a separate follow-up.
+**Adoption decision.** The [starter integration](#starter-integration) must work in an existing Spring Boot and React app that keeps its routes and branding. The optional sign-in page runs under the adopting app's origin. The [admin area](#account-administration) is an opt-in starter feature.
 
 **Maintaining the handoff.** When resuming milestone work, compare this handoff with the working tree and recent checks. When work changes the milestone status, record the observed result, the check or decision that supports it, and the next unfinished step here. Keep setup commands in the README and link detailed decisions or experiments from the relevant milestone.
 
@@ -47,7 +49,7 @@ The platform maintains templates, supported combinations and overrides, tested d
 
 ## First public release
 
-Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Prove integration in an existing consumer before release. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the [lab admin area](#lab-admin-area), the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
+Ship one supported preset, **Sessions + Rate limiting**, with versioned ZIP downloads and validated custom generation in one AWS region. Milestones 1–4 and the download requirements define the release gates. Prove integration in an existing consumer before release. Follow-up work includes the [authentication and identity curriculum](#authentication-and-identity-curriculum), the read-only audit view, and Runbook Search adoption. Run the active-active experiment with the stateless generator after the single-region release and record observed failover, artifact replication lag and rollback.
 
 ## Starter integration
 
@@ -57,11 +59,11 @@ The adopting team keeps its React routes, navigation, and branding. Add the star
 2. Spring authenticates the user and establishes the browser session. After sign-in, return to the validated same-origin path with its query string, or to the app-configured default when there is no valid destination. Spring enforces permissions on the destination and its API calls. [Spring Security request caching](https://docs.spring.io/spring-security/reference/7.1/servlet/architecture.html) · [OWASP redirect guidance](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
 3. In an existing consumer, verify that the app's sign-in button uses the configured destination, a direct visit to a protected deep link returns to that exact path and query after sign-in, and an external return destination falls back to the configured default. Verify that the protected data remains inaccessible before sign-in and after logout.
 
-## Lab admin area
+## Account administration
 
-Give the LoginGuard lab a minimal sign-in screen and a protected placeholder with **Sign out**. Move the project overview and operational details to the repository documentation. The lab owns the admin area, with a separate sign-in entry and the same Spring authentication system. Reserve the user directory and session administration screens for admins. Keep these screens and their APIs out of the distributed starter.
+The starter's `/app/admin` route uses the same sign-in flow as `/app`. Enable the `account-admin` profile and configure the UUID of an existing account to grant admin access, including when running with `prod`. [Setup](../README.md#golden-path-application-and-account-administration).
 
-Admins can find users, view a selected user's active sessions, revoke a specific session, and delete accounts explicitly marked as dummy data. Enforce the admin role and dummy-account restriction on the server. Keep privileged writes CSRF-protected, invalidate a deleted dummy account's sessions, and audit the acting admin, target, and outcome. Verify access with anonymous, regular-user, and admin identities. Check that selective revocation ends only the selected session, and that deleting a dummy account ends all its sessions and prevents sign-in with its old credentials.
+Admins can open a starter-managed account from the directory, revoke one or all sessions, and confirm permanent deletion of another account. Bulk revocation preserves the account and its ability to sign in. Deletion cascades to stored starter sessions. Spring requires CSRF protection for privileged writes, and the backend logs the acting admin UUID, target UUID, and result. Adopting apps remain responsible for their own business data.
 
 ## Golden paths
 
@@ -123,8 +125,8 @@ Authentication establishes who is calling. Authorization decides whether that ca
 | Anonymous caller reads a private account | 401. Browser navigation may separately initiate sign-in. |
 | Owner lists their sessions or revokes one with a valid CSRF token | List only their own entries. After revocation the next protected request with that session gets 401. Use opaque display handles. |
 | Another signed-in user requests or revokes that session | Return the same 404 as an unknown handle. Verify the owner's session still works. |
-| Anonymous caller or regular user calls a lab admin API (follow-up) | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
-| Lab admin lists a user's sessions, revokes one, or deletes a dummy account (follow-up) | Scope the action to the selected user. Require a valid CSRF token for writes. Only explicitly marked dummy accounts can be deleted. |
+| Anonymous caller or regular user calls an enabled admin API | Return 401 for an anonymous caller and 403 for a signed-in caller without the admin role. |
+| Starter admin deletes another account | With account administration explicitly enabled, permanently delete the account and its stored sessions in the same transaction. Require CSRF and protect the configured admin account. |
 | Ordinary user reads the restricted audit view (follow-up) | 403. An explicitly authorized audit reader can read redacted entries. This role grants no cross-account revocation. |
 | API client has a valid token with read scope (JWT follow-up) | Read succeeds. A write requiring a different scope gets 403. Ownership rules still apply to user-owned records. |
 | A role is removed (role-based access follow-up) | Document and test when the change takes effect for stored sessions and already-issued tokens. Record the maximum stale-permission interval for the chosen configuration. |

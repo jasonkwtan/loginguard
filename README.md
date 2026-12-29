@@ -90,6 +90,20 @@ After signing in, select **View sessions** to see your active sessions, includin
 
 The API exposes `GET /api/sessions` and CSRF-protected `DELETE /api/sessions/{handle}`. Handles are opaque display identifiers. The server returns 404 for unknown and other users' handles.
 
+## Golden-path application and account administration
+
+Sign-in opens `/app`, an example application that reads its signed-in account from Spring. Opening a protected `/app` route while signed out preserves its path and query through sign-in. Session management and sign-out are available from the application page.
+
+React Router matches the application routes and redirects signed-out visitors to sign-in with a validated return path and query. The session provider reads `/api/account` on startup and after sign-in or a rejected protected read. Applications can wire the same API into their own page components and route guards. Account administration uses a separate UI guard under `/app/admin`. Spring Security still enforces session and lab permissions on API requests.
+
+When serving the React build, configure the host to serve the SPA entry for browser routes such as `/app/reports`, and forward `/api/` to Spring. The local Vite setup already handles both.
+
+Account administration is an optional starter feature. Enable the `account-admin` Spring profile and set `LOGINGUARD_ADMIN_ID` to the UUID of an existing account in `users.id`. Keep `prod` active in production. Open `/app/admin` and sign in. Spring assigns the admin role at login and rechecks the configured identity on each admin request.
+
+The admin can open a starter-managed account from the directory and revoke one session or all sessions. Revocation leaves the account able to sign in again. Permanent deletion requires confirmation on the account detail page. The same PostgreSQL transaction removes all stored sessions for the deleted account. The configured admin account is protected from deletion. Adopting apps remain responsible for data in their own tables and services.
+
+To include the account administration browser test, set `LOGINGUARD_ADMIN_ID` to a fresh UUID before running the browser command below. This opt-in test requires `psql` on `PATH` and updates its generated demo and test account rows. Run it against a disposable database.
+
 ## Development
 
 Run checks from the repository root. For routine backend changes, start local PostgreSQL and run Maven verification:

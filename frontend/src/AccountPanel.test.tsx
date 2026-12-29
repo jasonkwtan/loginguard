@@ -6,7 +6,8 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import AccountPanel from './AccountPanel'
+import { MemoryRouter } from 'react-router'
+import App from './App'
 
 const email = 'demo@example.test'
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,13 +21,27 @@ const otherSession = { ...currentSession, handle: 'other', current: false }
 
 beforeEach(() => {
   fetchMock.mockReset()
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', (path: RequestInfo | URL, init?: RequestInit) =>
+    path === '/api/health'
+      ? Promise.resolve(Response.json({ status: 'UP' }))
+      : init
+        ? fetchMock(path, init)
+        : fetchMock(path),
+  )
 })
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+
+function renderApplication(path = '/app') {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>,
+  )
+}
 
 function csrfResponse() {
   return Response.json({ headerName: 'X-CSRF-TOKEN', token: 'test-token' })
@@ -44,7 +59,7 @@ async function submitSignIn() {
 
 test('restores an existing account when the panel opens', async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ email }))
-  render(<AccountPanel />)
+  renderApplication()
 
   expect(await screen.findByText(email)).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
@@ -54,7 +69,7 @@ test('shows an unavailable session and lets the user retry', async () => {
   fetchMock
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
-  render(<AccountPanel />)
+  renderApplication()
 
   expect(await screen.findByText('Could not check your session.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -66,7 +81,7 @@ test('shows a generic error when credentials are rejected', async () => {
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(csrfResponse())
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
-  render(<AccountPanel />)
+  renderApplication()
 
   await submitSignIn()
   expect((await screen.findByRole('alert')).textContent).toBe(
@@ -82,7 +97,7 @@ test('tells the user when to retry a throttled sign-in', async () => {
     .mockResolvedValueOnce(
       new Response(null, { status: 429, headers: { 'Retry-After': '2' } }),
     )
-  render(<AccountPanel />)
+  renderApplication()
 
   await submitSignIn()
   expect((await screen.findByRole('alert')).textContent).toBe(
@@ -98,7 +113,7 @@ test('shows the account after sign-in and clears it after sign-out', async () =>
     .mockResolvedValueOnce(Response.json({ email }))
     .mockResolvedValueOnce(csrfResponse())
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
-  render(<AccountPanel />)
+  renderApplication()
 
   await submitSignIn()
   expect(await screen.findByText(email)).toBeTruthy()
@@ -120,7 +135,7 @@ test('keeps the account visible if sign-out fails', async () => {
     .mockResolvedValueOnce(Response.json({ email }))
     .mockResolvedValueOnce(csrfResponse())
     .mockRejectedValueOnce(new Error('Connection lost'))
-  render(<AccountPanel />)
+  renderApplication()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
   expect((await screen.findByRole('alert')).textContent).toBe(
@@ -136,7 +151,7 @@ test('revokes another session with CSRF and refreshes the list', async () => {
     .mockResolvedValueOnce(csrfResponse())
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json([currentSession]))
-  render(<AccountPanel />)
+  renderApplication()
   fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
   const revoke = await screen.findByRole('button', { name: 'Revoke session' })
   expect(screen.getAllByText(/Last accessed/)).toHaveLength(2)
@@ -161,7 +176,7 @@ test('revoking the current session returns to sign in', async () => {
     .mockResolvedValueOnce(csrfResponse())
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
-  render(<AccountPanel />)
+  renderApplication()
   fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
   fireEvent.click(
     await screen.findByRole('button', { name: 'Revoke current session' }),
@@ -181,7 +196,7 @@ test('keeps the session list visible if revocation fails', async () => {
     .mockResolvedValueOnce(Response.json([currentSession, otherSession]))
     .mockResolvedValueOnce(csrfResponse())
     .mockResolvedValueOnce(new Response(null, { status: 404 }))
-  render(<AccountPanel />)
+  renderApplication()
   fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Revoke session' }))
   expect((await screen.findByRole('alert')).textContent).toBe(
@@ -190,4 +205,29 @@ test('keeps the session list visible if revocation fails', async () => {
   expect(screen.getByRole('button', { name: 'Revoke session' })).toBeTruthy()
   expect(screen.getByText(email)).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledTimes(4)
+})
+
+test('an ordinary session cannot render the nested lab admin routes', async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ email }))
+  renderApplication('/app/admin/users?sort=recent')
+
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Account administration is unavailable.',
+    }),
+  ).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Load users' })).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+test('a rejected protected read clears previously displayed account state', async () => {
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ email }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+  renderApplication('/app/reports?period=week')
+
+  fireEvent.click(await screen.findByRole('button', { name: 'View sessions' }))
+  expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+  expect(screen.queryByText(email)).toBeNull()
 })
