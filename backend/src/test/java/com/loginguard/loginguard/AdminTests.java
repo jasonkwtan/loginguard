@@ -38,13 +38,14 @@ class AdminTests {
     private JsonMapper json;
 
     @Test
-    void appliesRoleOwnerCsrfAndDeletionBoundaries() throws Exception {
+    void appliesRoleOwnerCsrfRevocationAndDeletionBoundaries() throws Exception {
         var targetId = UUID.randomUUID();
         var ordinaryId = UUID.randomUUID();
         var admin = createUser(ADMIN_ID);
         var target = createUser(targetId);
         var ordinary = createUser(ordinaryId);
         var targetPath = USERS + "/" + targetId;
+        var sessionsPath = targetPath + "/sessions";
         try (var client = HttpClient.newHttpClient()) {
             assertThat(send(client, USERS, null).statusCode()).isEqualTo(401);
             assertThat(send(client, "/api/account", null).statusCode()).isEqualTo(401);
@@ -53,6 +54,16 @@ class AdminTests {
             var otherTargetCookie = signIn(client, target);
             var adminCookie = signIn(client, admin);
             assertThat(send(client, USERS, ordinaryCookie).statusCode()).isEqualTo(403);
+            assertThat(send(client, targetPath, null).statusCode()).isEqualTo(401);
+            assertThat(send(client, targetPath, ordinaryCookie).statusCode()).isEqualTo(403);
+            assertThat(send(client, targetPath, adminCookie).body()).contains(target);
+            assertThat(delete(client, sessionsPath, ordinaryCookie).statusCode())
+                    .isEqualTo(403);
+            assertThat(client.send(
+                                    request(sessionsPath, adminCookie).DELETE().build(),
+                                    HttpResponse.BodyHandlers.ofString())
+                            .statusCode())
+                    .isEqualTo(403);
             assertThat(delete(client, targetPath, ordinaryCookie).statusCode()).isEqualTo(403);
             var directory = send(client, USERS, adminCookie);
             assertThat(directory.statusCode()).isEqualTo(200);
@@ -87,15 +98,41 @@ class AdminTests {
                     })
                     .containsExactlyInAnyOrder(200, 401);
             var additionalTargetCookie = signIn(client, target);
+            assertThat(delete(client, sessionsPath, adminCookie).statusCode()).isEqualTo(204);
+            for (var cookie : new String[] {targetCookie, otherTargetCookie, additionalTargetCookie}) {
+                assertThat(send(client, "/api/account", cookie).statusCode()).isEqualTo(401);
+            }
+            assertThat(send(client, "/api/account", ordinaryCookie).statusCode())
+                    .isEqualTo(200);
+            var freshTargetCookie = signIn(client, target);
             assertThat(delete(client, targetPath, adminCookie).statusCode()).isEqualTo(204);
             assertThat(send(client, "/api/account", targetCookie).statusCode()).isEqualTo(401);
             assertThat(send(client, "/api/account", otherTargetCookie).statusCode())
                     .isEqualTo(401);
             assertThat(send(client, "/api/account", ordinaryCookie).statusCode())
                     .isEqualTo(200);
-            assertThat(send(client, "/api/account", additionalTargetCookie).statusCode())
+            assertThat(send(client, "/api/account", freshTargetCookie).statusCode())
                     .isEqualTo(401);
             assertThat(login(client, target).statusCode()).isEqualTo(401);
+            assertThat(send(client, targetPath, adminCookie).statusCode()).isEqualTo(404);
+            assertThat(delete(client, sessionsPath, adminCookie).statusCode()).isEqualTo(404);
+            var secondAdminCookie = signIn(client, admin);
+            var adminSessions = USERS + "/" + ADMIN_ID + "/sessions";
+            var adminEntries =
+                    json.readTree(send(client, adminSessions, adminCookie).body());
+            var currentHandle = adminEntries.get(0).get("current").asBoolean()
+                    ? adminEntries.get(0).get("handle").stringValue()
+                    : adminEntries.get(1).get("handle").stringValue();
+            assertThat(delete(client, adminSessions + "/" + currentHandle, adminCookie)
+                            .statusCode())
+                    .isEqualTo(204);
+            assertThat(send(client, "/api/account", adminCookie).statusCode()).isEqualTo(401);
+            assertThat(send(client, "/api/account", secondAdminCookie).statusCode())
+                    .isEqualTo(200);
+            assertThat(delete(client, adminSessions, secondAdminCookie).statusCode())
+                    .isEqualTo(204);
+            assertThat(send(client, "/api/account", secondAdminCookie).statusCode())
+                    .isEqualTo(401);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id = ?", Integer.class, targetId))
                     .isZero();
             assertThat(jdbc.queryForObject(

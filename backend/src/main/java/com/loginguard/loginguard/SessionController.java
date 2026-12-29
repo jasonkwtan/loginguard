@@ -24,8 +24,10 @@ class SessionController {
 
     @DeleteMapping("/api/sessions/{handle}")
     ResponseEntity<Void> revoke(@PathVariable String handle, Principal principal, HttpServletRequest request) {
-        return sessions.revoke(principal.getName(), handle, request.getSession(false))
-                ? ResponseEntity.noContent().build()
-                : ResponseEntity.notFound().build();
+        var deleted = sessions.revoke(principal.getName(), handle);
+        var current = request.getSession(false);
+        if (deleted.isEmpty()) return ResponseEntity.notFound().build();
+        if (current != null && current.getId().equals(deleted.get())) current.invalidate();
+        return ResponseEntity.noContent().build();
     }
 }

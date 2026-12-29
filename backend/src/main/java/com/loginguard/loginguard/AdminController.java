@@ -26,14 +26,31 @@ class AdminController {
         return admin.users();
     }
 
+    @GetMapping("/{id}")
+    ResponseEntity<AdminService.AdminUser> user(@PathVariable UUID id) {
+        return ResponseEntity.of(admin.user(id));
+    }
+
     @GetMapping("/{id}/sessions")
     ResponseEntity<List<SessionService.SessionView>> sessions(@PathVariable UUID id, HttpServletRequest request) {
         return ResponseEntity.of(admin.sessions(id, request.getSession(false)));
     }
 
+    @DeleteMapping("/{id}/sessions")
+    ResponseEntity<Void> revokeAll(@PathVariable UUID id, HttpServletRequest request) {
+        var current = request.getSession(false);
+        var applied = admin.revokeAll(id);
+        if (applied && admin.isAdmin(id) && current != null) current.invalidate();
+        return result(applied);
+    }
+
     @DeleteMapping("/{id}/sessions/{handle}")
     ResponseEntity<Void> revoke(@PathVariable UUID id, @PathVariable String handle, HttpServletRequest request) {
-        return result(admin.revoke(id, handle, request.getSession(false)));
+        var current = request.getSession(false);
+        var deleted = admin.revoke(id, handle);
+        // Spring Session invalidation must run after the JDBC revocation commits.
+        if (current != null && deleted.filter(current.getId()::equals).isPresent()) current.invalidate();
+        return result(deleted.isPresent());
     }
 
     @DeleteMapping("/{id}")

@@ -1,141 +1,236 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { useAuth } from './authContext'
 import { requestWithCsrf } from './requests'
 
 type AdminUser = { id: string; email: string; canDelete: boolean }
-type AdminSession = { handle: string; createdAt: string }
+type AdminSession = { handle: string; createdAt: string; current: boolean }
+
+const adminPath = '/app/admin'
 const usersPath = '/api/admin/users'
 
-export default function AdminPanel({
-  onSessionEnded,
-}: {
-  onSessionEnded: () => void
-}) {
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [selected, setSelected] = useState<AdminUser>()
+export function AdminDirectory() {
+  const { refreshAccount } = useAuth()
+  const { state } = useLocation() as { state: unknown }
+  const accountDeleted =
+    typeof state === 'object' &&
+    state !== null &&
+    'accountDeleted' in state &&
+    state.accountDeleted === true
+  const [users, setUsers] = useState<AdminUser[]>()
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const request = new AbortController()
+    void fetch(usersPath, { signal: request.signal })
+      .then(async (response) => {
+        if (request.signal.aborted) return
+        if (response.status === 401) {
+          void refreshAccount()
+          return
+        }
+        if (!response.ok) throw new Error('Directory request failed')
+        const data = (await response.json()) as AdminUser[]
+        if (!request.signal.aborted) setUsers(data)
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setError('Could not load users.')
+      })
+    return () => request.abort()
+  }, [refreshAccount])
+
+  return (
+    <>
+      <h1>Account administration</h1>
+      {accountDeleted && <output>Account deleted.</output>}
+      <section aria-labelledby="admin-users">
+        <h2 id="admin-users">Users</h2>
+        {error && <p role="alert">{error}</p>}
+        {!users && !error && <output>Loading users…</output>}
+        {users?.length === 0 && <p>No users found.</p>}
+        {users && users.length > 0 && (
+          <ul className="session-list">
+            {users.map((user) => (
+              <li key={user.id}>
+                <Link to={`users/${encodeURIComponent(user.id)}`}>
+                  {user.email}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  )
+}
+
+export function AdminUserRoute() {
+  const { id } = useParams()
+  if (!id) return null
+  return <AdminUserDetail key={id} id={id} />
+}
+
+function AdminUserDetail({ id }: { id: string }) {
+  const { refreshAccount } = useAuth()
+  const navigate = useNavigate()
+  const userPath = `${usersPath}/${encodeURIComponent(id)}`
+  const sessionsPath = `${userPath}/sessions`
+  const [user, setUser] = useState<AdminUser>()
   const [sessions, setSessions] = useState<AdminSession[]>([])
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
 
-  function userPath(user: AdminUser) {
-    return `${usersPath}/${encodeURIComponent(user.id)}`
-  }
+  useEffect(() => {
+    const request = new AbortController()
+    const options = { signal: request.signal }
+    void Promise.all([fetch(userPath, options), fetch(sessionsPath, options)])
+      .then(async ([account, activeSessions]) => {
+        if (request.signal.aborted) return
+        if (account.status === 401 || activeSessions.status === 401) {
+          void refreshAccount()
+          return
+        }
+        if (!account.ok || !activeSessions.ok) {
+          setError(
+            account.status === 404
+              ? 'Account not found.'
+              : 'Could not load the account.',
+          )
+          return
+        }
+        const data = (await account.json()) as AdminUser
+        const entries = (await activeSessions.json()) as AdminSession[]
+        if (!request.signal.aborted) {
+          setUser(data)
+          setSessions(entries)
+        }
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setError('Could not load the account.')
+      })
+    return () => request.abort()
+  }, [refreshAccount, sessionsPath, userPath])
 
-  async function run(action: () => Promise<void>) {
+  async function mutate(path: string, onSuccess: () => void) {
     setBusy(true)
-    setMessage('')
+    setNotice('')
+    setError('')
     try {
-      await action()
+      const response = await requestWithCsrf(path, { method: 'DELETE' })
+      if (response.status === 401) void refreshAccount()
+      else if (response.status === 204) onSuccess()
+      else setError('Could not complete the account action.')
     } catch {
-      setMessage('Admin request failed. Try again.')
+      setError('Could not complete the account action.')
     } finally {
       setBusy(false)
     }
   }
 
-  function accepted(response: Response) {
-    if (response.status === 401) {
-      onSessionEnded()
-      return false
-    }
-    if (!response.ok) throw new Error('Admin request failed')
-    return true
-  }
-
-  async function loadUsers() {
-    const response = await fetch(usersPath)
-    if (accepted(response)) {
-      const data = (await response.json()) as AdminUser[]
-      setUsers(data)
-      setSelected(undefined)
-      setSessions([])
-      if (data.length === 0) setMessage('No users found.')
-    }
-  }
-
-  async function loadSessions(user: AdminUser) {
-    const response = await fetch(`${userPath(user)}/sessions`)
-    if (accepted(response)) {
-      setSessions((await response.json()) as AdminSession[])
-      setSelected(user)
-    }
-  }
-
-  async function revoke(user: AdminUser, session: AdminSession) {
-    const response = await requestWithCsrf(
-      `${userPath(user)}/sessions/${encodeURIComponent(session.handle)}`,
-      { method: 'DELETE' },
+  function revoke(session: AdminSession) {
+    return mutate(
+      `${sessionsPath}/${encodeURIComponent(session.handle)}`,
+      () => {
+        if (session.current) {
+          void refreshAccount()
+          return
+        }
+        setSessions((entries) =>
+          entries.filter((entry) => entry.handle !== session.handle),
+        )
+        setNotice('Session revoked.')
+      },
     )
-    if (accepted(response)) {
-      await loadSessions(user)
-      setMessage('Session revoked.')
-    }
   }
 
-  async function deleteUser(user: AdminUser) {
+  function revokeAll() {
+    return mutate(sessionsPath, () => {
+      if (sessions.some((session) => session.current)) {
+        void refreshAccount()
+        return
+      }
+      setSessions([])
+      setNotice('All sessions revoked.')
+    })
+  }
+
+  function deleteUser(account: AdminUser) {
     if (
       !window.confirm(
-        `Delete ${user.email} permanently? This ends all sessions for this account.`,
+        `Permanently delete ${account.email}? This removes the account and all its stored sessions. It cannot be undone.`,
       )
     )
       return
-    const response = await requestWithCsrf(userPath(user), { method: 'DELETE' })
-    if (accepted(response)) {
-      await loadUsers()
-      setMessage('Account deleted.')
-    }
+    void mutate(userPath, () => {
+      void navigate(adminPath, {
+        replace: true,
+        state: { accountDeleted: true },
+      })
+    })
   }
 
   return (
-    <section aria-labelledby="admin-users">
-      <h2 id="admin-users">Users</h2>
-      <button disabled={busy} onClick={() => void run(loadUsers)}>
-        Load users
-      </button>
-      <ul className="session-list">
-        {users.map((user) => (
-          <li key={user.id}>
-            <strong>{user.email}</strong>
-            <button
-              disabled={busy}
-              onClick={() => void run(() => loadSessions(user))}
-            >
-              View sessions
-            </button>
-            {user.canDelete && (
-              <button
-                className="secondary-button"
-                disabled={busy}
-                onClick={() => void run(() => deleteUser(user))}
-              >
-                Delete account
-              </button>
+    <>
+      <Link to={adminPath}>Back to users</Link>
+      <h1>{user?.email ?? 'User account'}</h1>
+      {error && <p role="alert">{error}</p>}
+      {!user && !error && <output>Loading account…</output>}
+      {user && (
+        <>
+          <section aria-labelledby="admin-user-sessions">
+            <h2 id="admin-user-sessions">Sessions</h2>
+            {sessions.length === 0 ? (
+              <p>No active sessions.</p>
+            ) : (
+              <>
+                <button disabled={busy} onClick={() => void revokeAll()}>
+                  Revoke all sessions
+                </button>
+                <ul className="session-list">
+                  {sessions.map((session) => (
+                    <li key={session.handle}>
+                      <time dateTime={session.createdAt}>
+                        {new Date(session.createdAt).toLocaleString()}
+                      </time>
+                      {session.current && <span>Current session</span>}
+                      <button
+                        className="secondary-button"
+                        disabled={busy}
+                        onClick={() => void revoke(session)}
+                      >
+                        Revoke session
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
-          </li>
-        ))}
-      </ul>
-      {selected && (
-        <section aria-label={`Sessions for ${selected.email}`}>
-          <h3>Sessions for {selected.email}</h3>
-          {sessions.length === 0 && <p>No active sessions.</p>}
-          <ul className="session-list">
-            {sessions.map((session) => (
-              <li key={session.handle}>
-                <time dateTime={session.createdAt}>
-                  {new Date(session.createdAt).toLocaleString()}
-                </time>
+            <output>{notice}</output>
+          </section>
+          <section aria-labelledby="admin-user-deletion">
+            <h2 id="admin-user-deletion">Permanent deletion</h2>
+            {user.canDelete ? (
+              <>
+                <p>
+                  Deleting this account also removes all its stored sessions.
+                </p>
                 <button
                   className="secondary-button"
                   disabled={busy}
-                  onClick={() => void run(() => revoke(selected, session))}
+                  onClick={() => deleteUser(user)}
                 >
-                  Revoke session
+                  Delete account
                 </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+              </>
+            ) : (
+              <p>
+                The configured administrator account is protected from deletion.
+              </p>
+            )}
+          </section>
+        </>
       )}
-      <output>{message}</output>
-    </section>
+    </>
   )
 }

@@ -11,7 +11,7 @@ import {
 import AccountPanel from './AccountPanel'
 import { useAuth } from './authContext'
 import { AuthProvider } from './AuthProvider'
-import AdminPanel from './AdminPanel'
+import { AdminDirectory, AdminUserRoute } from './AdminPanel'
 import SignInPanel from './SignInPanel'
 import './App.css'
 import { applicationPath, returnDestination } from './applicationRoutes'
@@ -186,16 +186,6 @@ function ApplicationHome() {
   )
 }
 
-function AccountAdminPage() {
-  const { refreshAccount } = useAuth()
-  return (
-    <>
-      <h1>Account administration</h1>
-      <AdminPanel onSessionEnded={() => void refreshAccount()} />
-    </>
-  )
-}
-
 export default function App() {
   return (
     <AuthProvider>
@@ -208,7 +198,11 @@ export default function App() {
             element={<ApplicationLayout />}
           >
             <Route element={<RequireAccountAdmin />}>
-              <Route path="admin/*" element={<AccountAdminPage />} />
+              <Route path="admin">
+                <Route index element={<AdminDirectory />} />
+                <Route path="users/:id" element={<AdminUserRoute />} />
+                <Route path="*" element={<h1>Admin page not found.</h1>} />
+              </Route>
             </Route>
             <Route path="*" element={<ApplicationHome />} />
           </Route>

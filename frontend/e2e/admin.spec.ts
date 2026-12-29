@@ -11,7 +11,7 @@ async function signIn(page: Page, email: string, password: string) {
   await expect(page).toHaveURL('/app')
 }
 
-test('account administration revokes a selected session and deletes a user', async ({
+test('account administration revokes one or all sessions and confirms permanent deletion', async ({
   browser,
   baseURL,
   page,
@@ -102,23 +102,44 @@ test('account administration revokes a selected session and deletes a user', asy
 
     await signIn(admin, adminEmail, adminPassword)
     await admin.getByRole('link', { name: 'Account administration' }).click()
-    await admin.getByRole('button', { name: 'Load users' }).click()
-    const target = admin.getByRole('listitem').filter({ hasText: email })
-    await target.getByRole('button', { name: 'View sessions' }).click()
+    await admin.getByRole('link', { name: email, exact: true }).click()
+    await expect(admin).toHaveURL(`/app/admin/users/${targetId}`)
+    await admin.reload()
+    await expect(admin.getByRole('heading', { name: email })).toBeVisible()
     const sessions = admin.getByRole('region', {
-      name: `Sessions for ${email}`,
+      name: 'Sessions',
+      exact: true,
     })
-    const revoke = sessions.getByRole('button', { name: 'Revoke session' })
+    const revoke = sessions.getByRole('button', {
+      name: 'Revoke session',
+      exact: true,
+    })
     await expect(revoke).toHaveCount(2)
     await revoke.first().click()
     await expect(revoke).toHaveCount(1)
     expect((await other.request.get('/api/account')).status()).toBe(401)
     expect((await page.request.get('/api/account')).status()).toBe(200)
-    await other.reload()
-    await expect(other.getByLabel('Email')).toBeVisible()
+
+    await sessions.getByRole('button', { name: 'Revoke all sessions' }).click()
+    await expect(sessions.getByText('No active sessions.')).toBeVisible()
+    expect((await page.request.get('/api/account')).status()).toBe(401)
+    await signIn(page, email, password)
+    await admin.reload()
+    await expect(revoke).toHaveCount(1)
+
+    const deleteAccount = admin.getByRole('button', { name: 'Delete account' })
+    admin.once('dialog', async (dialog) => {
+      expect(dialog.message()).toContain(`Permanently delete ${email}?`)
+      expect(dialog.message()).toContain('cannot be undone')
+      await dialog.dismiss()
+    })
+    await deleteAccount.click()
+    expect((await page.request.get('/api/account')).status()).toBe(200)
+    await expect(admin.getByRole('heading', { name: email })).toBeVisible()
 
     admin.once('dialog', (dialog) => void dialog.accept())
-    await target.getByRole('button', { name: 'Delete account' }).click()
+    await deleteAccount.click()
+    await expect(admin).toHaveURL('/app/admin')
     await expect(admin.getByText('Account deleted.')).toBeVisible()
     expect((await page.request.get('/api/account')).status()).toBe(401)
     await page.reload()

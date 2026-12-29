@@ -100,7 +100,7 @@ When serving the React build, configure the host to serve the SPA entry for brow
 
 Account administration is an optional starter feature. Enable the `account-admin` Spring profile and set `LOGINGUARD_ADMIN_ID` to the UUID of an existing account in `users.id`. Keep `prod` active in production. Open `/app/admin` and sign in. Spring assigns the admin role at login and rechecks the configured identity on each admin request.
 
-The admin can list starter-managed accounts, revoke individual sessions, and permanently delete another account. The same PostgreSQL transaction removes all stored sessions for the deleted account. The configured admin account is protected from deletion. Adopting apps remain responsible for data in their own tables and services.
+The admin can open a starter-managed account from the directory and revoke one session or all sessions. Revocation leaves the account able to sign in again. Permanent deletion requires confirmation on the account detail page. The same PostgreSQL transaction removes all stored sessions for the deleted account. The configured admin account is protected from deletion. Adopting apps remain responsible for data in their own tables and services.
 
 To include the account administration browser test, set `LOGINGUARD_ADMIN_ID` to a fresh UUID before running the browser command below. This opt-in test requires `psql` on `PATH` and updates its generated demo and test account rows. Run it against a disposable database.
 

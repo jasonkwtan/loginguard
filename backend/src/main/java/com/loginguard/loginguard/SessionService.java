@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpSession;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -39,10 +40,16 @@ class SessionService {
                 .list();
     }
 
-    boolean revoke(String owner, String handle, HttpSession current) {
+    int revokeAll(String owner) {
+        return jdbc.sql("DELETE FROM spring_session WHERE principal_name = :owner")
+                .param("owner", owner)
+                .update();
+    }
+
+    Optional<String> revoke(String owner, String handle) {
         var now = Instant.now();
         // The display handle is the JDBC primary key. The session credential never leaves the server.
-        var deleted = jdbc.sql("""
+        return jdbc.sql("""
                         DELETE FROM spring_session
                         WHERE primary_id = :handle AND principal_name = :owner
                           AND expiry_time > :now AND creation_time > :cutoff
@@ -54,12 +61,5 @@ class SessionService {
                 .param("cutoff", now.minus(maxAge).toEpochMilli())
                 .query(String.class)
                 .optional();
-        if (deleted.isEmpty()) {
-            return false;
-        }
-        if (current != null && current.getId().equals(deleted.get())) {
-            current.invalidate();
-        }
-        return true;
     }
 }

@@ -50,17 +50,28 @@ class AdminService {
                 .list();
     }
 
+    Optional<AdminUser> user(UUID id) {
+        return email(id).map(email -> new AdminUser(id, email, !isAdmin(id)));
+    }
+
     Optional<List<SessionService.SessionView>> sessions(UUID id, HttpSession current) {
         return email(id).map(owner -> sessions.sessions(owner, current));
     }
 
     @Transactional
-    boolean revoke(UUID id, String handle, HttpSession current) {
-        var revoked = email(id)
-                .filter(owner -> sessions.revoke(owner, handle, current))
-                .isPresent();
-        LOG.info("Account admin {} revocation target={} applied={}", adminId, id, revoked);
+    Optional<String> revoke(UUID id, String handle) {
+        var revoked = lockAccount(id).flatMap(owner -> sessions.revoke(owner, handle));
+        LOG.info("Account admin {} revocation target={} applied={}", adminId, id, revoked.isPresent());
         return revoked;
+    }
+
+    @Transactional
+    boolean revokeAll(UUID id) {
+        var owner = lockAccount(id);
+        if (owner.isEmpty()) return false;
+        var revoked = sessions.revokeAll(owner.get());
+        LOG.info("Account admin {} revoked all sessions target={} count={}", adminId, id, revoked);
+        return true;
     }
 
     @Transactional
@@ -70,6 +81,14 @@ class AdminService {
                         """).param("id", id).param("admin", adminId).update() == 1;
         LOG.info("Account admin {} deletion target={} applied={}", adminId, id, deleted);
         return deleted;
+    }
+
+    private Optional<String> lockAccount(UUID id) {
+        // Keep the target UUID tied to this email until the session delete commits.
+        return jdbc.sql("SELECT email FROM users WHERE id = :id FOR UPDATE")
+                .param("id", id)
+                .query(String.class)
+                .optional();
     }
 
     private Optional<String> email(UUID id) {

@@ -63,7 +63,7 @@ The adopting team keeps its React routes, navigation, and branding. Add the star
 
 The starter's `/app/admin` route uses the same sign-in flow as `/app`. Enable the `account-admin` profile and configure the UUID of an existing account to grant admin access, including when running with `prod`. [Setup](../README.md#golden-path-application-and-account-administration).
 
-Admins can list starter-managed accounts, inspect and revoke sessions, and permanently delete another account. Deletion cascades to stored starter sessions. Spring requires CSRF protection for privileged writes, and the backend logs the acting admin UUID, target UUID, and result. Adopting apps remain responsible for their own business data.
+Admins can open a starter-managed account from the directory, revoke one or all sessions, and confirm permanent deletion of another account. Bulk revocation preserves the account and its ability to sign in. Deletion cascades to stored starter sessions. Spring requires CSRF protection for privileged writes, and the backend logs the acting admin UUID, target UUID, and result. Adopting apps remain responsible for their own business data.
 
 ## Golden paths
 
